@@ -82,3 +82,16 @@ async def test_async_external_client_not_closed() -> None:
         await lv.g2p("ship")
     assert not http.is_closed
     await http.aclose()
+
+
+@pytest.mark.anyio
+async def test_async_filename(make_async_client: MakeAsyncClient) -> None:
+    lv, rec, _ = make_async_client(*[respond(body=SCORE_BODY) for _ in range(4)])
+    await lv.score(AUDIO, text="ship", filename="short.wav")
+    assert multipart(rec.last)["audio"][0] == "short.wav"
+    await lv.phonemes(AUDIO, filename="p.wav")
+    assert multipart(rec.last)["audio"][0] == "p.wav"
+    await lv.read(AUDIO, passage="The dog.", filename="r.wav")
+    assert multipart(rec.last)["audio"][0] == "r.wav"
+    await lv.transcribe(AUDIO, filename="t.wav")
+    assert multipart(rec.last)["audio"][0] == "t.wav"

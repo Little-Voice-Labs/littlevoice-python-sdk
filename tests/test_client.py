@@ -133,6 +133,39 @@ def test_audio_from_file_object(make_client: MakeClient) -> None:
     assert multipart(rec.last)["audio"][:2] == ("audio", AUDIO)
 
 
+def test_audio_file_object_uses_its_own_name(make_client: MakeClient, tmp_path: Path) -> None:
+    clip = tmp_path / "reading.webm"
+    clip.write_bytes(AUDIO)
+    lv, rec, _ = make_client(respond(body=SCORE_BODY))
+    with open(clip, "rb") as f:
+        lv.score(audio=f, text="ship")
+    assert multipart(rec.last)["audio"][:2] == ("reading.webm", AUDIO)
+
+
+def test_filename_names_the_upload_on_every_method(make_client: MakeClient, tmp_path: Path) -> None:
+    clip = tmp_path / "ship_red.wav"
+    clip.write_bytes(AUDIO)
+    lv, rec, _ = make_client(*[respond(body=SCORE_BODY) for _ in range(5)])
+    lv.score(AUDIO, text="ship", filename="short.wav")
+    assert multipart(rec.last)["audio"][:2] == ("short.wav", AUDIO)
+    lv.phonemes(io.BytesIO(AUDIO), filename="a.flac")
+    assert multipart(rec.last)["audio"][0] == "a.flac"
+    lv.read(AUDIO, passage="The dog.", filename="r.webm")
+    assert multipart(rec.last)["audio"][0] == "r.webm"
+    lv.transcribe(AUDIO, filename="t.ogg")
+    assert multipart(rec.last)["audio"][0] == "t.ogg"
+    # filename wins over a path's own name, and only its last part is sent
+    lv.score(clip, text="ship", filename="/private/dir/x.wav")
+    assert multipart(rec.last)["audio"][:2] == ("x.wav", AUDIO)
+
+
+def test_filename_must_be_a_str(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client()
+    with pytest.raises(TypeError, match="filename"):
+        lv.phonemes(AUDIO, filename=b"x.wav")  # type: ignore[arg-type]
+    assert not rec.requests
+
+
 def test_text_mode_file_is_rejected(make_client: MakeClient) -> None:
     lv, rec, _ = make_client()
     with pytest.raises(TypeError):

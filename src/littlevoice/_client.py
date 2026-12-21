@@ -108,9 +108,9 @@ class LittleVoice:
         load; ``status`` says which)."""
         return Health.from_dict(self._request(_base.health_spec(), health=True))
 
-    def phonemes(self, audio: AudioInput) -> PhonemesResult:
+    def phonemes(self, audio: AudioInput, *, filename: Optional[str] = None) -> PhonemesResult:
         """``POST /v1/phonemes``: the IPA heard, with each symbol's timing."""
-        return PhonemesResult.from_dict(self._request(_base.phonemes_spec(audio)))
+        return PhonemesResult.from_dict(self._request(_base.phonemes_spec(audio, filename)))
 
     def score(
         self,
@@ -121,6 +121,7 @@ class LittleVoice:
         tolerance: Optional[int] = None,
         mode: Optional[Mode] = None,
         gop_threshold: Optional[float] = None,
+        filename: Optional[str] = None,
     ) -> ScoreResult:
         """``POST /v1/score``: expected vs heard sounds. Give ``text`` or ``expected_ipa``.
 
@@ -129,11 +130,20 @@ class LittleVoice:
                 default 0).
             mode: ``"match"`` (server default) or ``"gop"`` (adds a 0-100 score per word and sound).
             gop_threshold: gop mode: a word scoring at least this is correct (0 < x <= 100).
+        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's or file object's own name, else "audio"). Don't put student names in it.
         """
-        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold)
+        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold, filename)
         return ScoreResult.from_dict(self._request(spec))
 
-    def read(self, audio: AudioInput, *, passage: str, misread_threshold: Optional[float] = None) -> ReadResult:
+    def read(
+        self,
+        audio: AudioInput,
+        *,
+        passage: str,
+        misread_threshold: Optional[float] = None,
+        filename: Optional[str] = None,
+    ) -> ReadResult:
         """``POST /v1/read``: a passage reading with per-word results, accuracy and words correct
         per minute.
 
@@ -141,12 +151,14 @@ class LittleVoice:
             passage: the passage the child read.
             misread_threshold: score (0 < x <= 100) below which a "correct" word is flagged
                 ``possible_misread``.
+        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's or file object's own name, else "audio"). Don't put student names in it.
         """
-        return ReadResult.from_dict(self._request(_base.read_spec(audio, passage, misread_threshold)))
+        return ReadResult.from_dict(self._request(_base.read_spec(audio, passage, misread_threshold, filename)))
 
-    def transcribe(self, audio: AudioInput) -> TranscribeResult:
+    def transcribe(self, audio: AudioInput, *, filename: Optional[str] = None) -> TranscribeResult:
         """``POST /v1/transcribe``: a word transcript from the word model."""
-        return TranscribeResult.from_dict(self._request(_base.transcribe_spec(audio)))
+        return TranscribeResult.from_dict(self._request(_base.transcribe_spec(audio, filename)))
 
     def g2p(self, text: str) -> G2PResult:
         """``GET /v1/g2p``: the expected IPA for some text, as the scorer compares it."""
@@ -230,9 +242,9 @@ class AsyncLittleVoice:
         """``GET /healthz``. Returns the body for 200 and for 503 (``status`` says which)."""
         return Health.from_dict(await self._request(_base.health_spec(), health=True))
 
-    async def phonemes(self, audio: AudioInput) -> PhonemesResult:
+    async def phonemes(self, audio: AudioInput, *, filename: Optional[str] = None) -> PhonemesResult:
         """``POST /v1/phonemes``."""
-        return PhonemesResult.from_dict(await self._request(_base.phonemes_spec(audio)))
+        return PhonemesResult.from_dict(await self._request(_base.phonemes_spec(audio, filename)))
 
     async def score(
         self,
@@ -243,20 +255,26 @@ class AsyncLittleVoice:
         tolerance: Optional[int] = None,
         mode: Optional[Mode] = None,
         gop_threshold: Optional[float] = None,
+        filename: Optional[str] = None,
     ) -> ScoreResult:
         """``POST /v1/score``. Give ``text`` or ``expected_ipa``."""
-        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold)
+        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold, filename)
         return ScoreResult.from_dict(await self._request(spec))
 
     async def read(
-        self, audio: AudioInput, *, passage: str, misread_threshold: Optional[float] = None
+        self,
+        audio: AudioInput,
+        *,
+        passage: str,
+        misread_threshold: Optional[float] = None,
+        filename: Optional[str] = None,
     ) -> ReadResult:
         """``POST /v1/read``."""
-        return ReadResult.from_dict(await self._request(_base.read_spec(audio, passage, misread_threshold)))
+        return ReadResult.from_dict(await self._request(_base.read_spec(audio, passage, misread_threshold, filename)))
 
-    async def transcribe(self, audio: AudioInput) -> TranscribeResult:
+    async def transcribe(self, audio: AudioInput, *, filename: Optional[str] = None) -> TranscribeResult:
         """``POST /v1/transcribe``."""
-        return TranscribeResult.from_dict(await self._request(_base.transcribe_spec(audio)))
+        return TranscribeResult.from_dict(await self._request(_base.transcribe_spec(audio, filename)))
 
     async def g2p(self, text: str) -> G2PResult:
         """``GET /v1/g2p``."""

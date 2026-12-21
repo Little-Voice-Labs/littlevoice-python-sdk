@@ -36,6 +36,11 @@ print(word.phone_scores[0])                 # PhoneScore(phone='ʃ', score=91)
 `audio` can be `bytes`, a binary file object (`open(path, "rb")`), or a path (`str` or
 `pathlib.Path`). WAV, FLAC, MP3, M4A, OGG and WebM all work; the server detects the format.
 
+The upload is named after the path or the file object's own name, or "audio" for bytes. Every
+audio method takes `filename=` to set it, for example for audio you recorded into memory:
+`lv.score(recording, text="ship", filename="clip.webm")`. Only the last part of a path is sent.
+Don't put student names or IDs in it.
+
 `mode="match"` (the default) counts sound errors per word against `tolerance` (default 0).
 `mode="gop"` also gives a 0-100 goodness-of-pronunciation `score` per word, `phone_scores` per
 sound and `sounded_like`; a word is `correct` when its score is at least `gop_threshold` (default

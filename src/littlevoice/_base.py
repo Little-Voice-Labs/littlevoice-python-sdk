@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import random
 from dataclasses import dataclass
 from decimal import Decimal
@@ -79,23 +80,38 @@ class Audio:
     filename: str
 
 
-def read_audio(audio: Any) -> Audio:
-    """Buffer the audio once so every retry sends the same bytes."""
+def _base_name(name: str) -> str:
+    """The last part of a path ("/tmp/x/ship.wav" -> "ship.wav"), so no directories are sent."""
+    return re.split(r"[\\/]", name)[-1]
+
+
+def read_audio(audio: Any, filename: Optional[str] = None) -> Audio:
+    """Buffer the audio once so every retry sends the same bytes.
+
+    The upload is named ``filename`` when given; otherwise after the path, or a file object's
+    own ``name``; otherwise "audio". Only the last part of a path is ever sent.
+    """
+    if filename is not None and not isinstance(filename, str):
+        raise TypeError("filename must be a str")
     if isinstance(audio, (bytes, bytearray, memoryview)):
-        return Audio(bytes(audio), "audio")
-    if isinstance(audio, (str, os.PathLike)):
+        data, name = bytes(audio), None
+    elif isinstance(audio, (str, os.PathLike)):
         path = os.fspath(audio)
         if isinstance(path, bytes):
             path = path.decode()
         with open(path, "rb") as f:
-            return Audio(f.read(), os.path.basename(path) or "audio")
-    read = getattr(audio, "read", None)
-    if callable(read):
-        data = read()
-        if not isinstance(data, (bytes, bytearray, memoryview)):
+            data, name = f.read(), path
+    else:
+        read = getattr(audio, "read", None)
+        if not callable(read):
+            raise TypeError("audio must be bytes, a binary file-like object, or a path (str or os.PathLike)")
+        raw = read()
+        if not isinstance(raw, (bytes, bytearray, memoryview)):
             raise TypeError("audio file objects must be opened in binary mode ('rb')")
-        return Audio(bytes(data), "audio")
-    raise TypeError("audio must be bytes, a binary file-like object, or a path (str or os.PathLike)")
+        own = getattr(audio, "name", None)
+        data, name = bytes(raw), own if isinstance(own, str) else None
+    chosen = filename if filename is not None else name
+    return Audio(data, (_base_name(chosen) if chosen else "") or "audio")
 
 
 def format_number(value: Union[int, float]) -> str:
@@ -141,12 +157,12 @@ def build_request(client: Union[httpx.Client, httpx.AsyncClient], config: Config
     )
 
 
-def phonemes_spec(audio: Any) -> RequestSpec:
-    return RequestSpec("POST", "/v1/phonemes", audio=read_audio(audio))
+def phonemes_spec(audio: Any, filename: Optional[str] = None) -> RequestSpec:
+    return RequestSpec("POST", "/v1/phonemes", audio=read_audio(audio, filename))
 
 
-def transcribe_spec(audio: Any) -> RequestSpec:
-    return RequestSpec("POST", "/v1/transcribe", audio=read_audio(audio))
+def transcribe_spec(audio: Any, filename: Optional[str] = None) -> RequestSpec:
+    return RequestSpec("POST", "/v1/transcribe", audio=read_audio(audio, filename))
 
 
 def score_spec(
@@ -156,6 +172,7 @@ def score_spec(
     tolerance: Optional[int],
     mode: Optional[str],
     gop_threshold: Optional[float],
+    filename: Optional[str] = None,
 ) -> RequestSpec:
     if not text and not expected_ipa:
         raise ValueError("score needs text or expected_ipa")
@@ -177,10 +194,12 @@ def score_spec(
         if not 0 < gop_threshold <= 100:
             raise ValueError("gop_threshold must be greater than 0 and at most 100")
         fields["gop_threshold"] = format_number(gop_threshold)
-    return RequestSpec("POST", "/v1/score", fields=fields, audio=read_audio(audio))
+    return RequestSpec("POST", "/v1/score", fields=fields, audio=read_audio(audio, filename))
 
 
-def read_spec(audio: Any, passage: str, misread_threshold: Optional[float]) -> RequestSpec:
+def read_spec(
+    audio: Any, passage: str, misread_threshold: Optional[float], filename: Optional[str] = None
+) -> RequestSpec:
     if not isinstance(passage, str):
         raise TypeError("passage must be a str")
     if not passage.strip():
@@ -191,7 +210,7 @@ def read_spec(audio: Any, passage: str, misread_threshold: Optional[float]) -> R
         if not 0 < misread_threshold <= 100:
             raise ValueError("misread_threshold must be greater than 0 and at most 100")
         fields["misread_threshold"] = format_number(misread_threshold)
-    return RequestSpec("POST", "/v1/read", fields=fields, audio=read_audio(audio))
+    return RequestSpec("POST", "/v1/read", fields=fields, audio=read_audio(audio, filename))
 
 
 def g2p_spec(text: str) -> RequestSpec:
