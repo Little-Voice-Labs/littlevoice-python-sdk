@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 import time
 from types import TracebackType
-from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Type, TypeVar
+from typing import Any, Awaitable, Callable, Iterable, Literal, Mapping, Optional, Type, TypeVar
 
 import httpx
 
 from . import _base
 from ._base import AudioInput, Config, RequestSpec
 from .errors import LittleVoiceError
-from .models import G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult
+from .models import ExplainResult, G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult
 
 Mode = Literal["match", "gop"]
 _C = TypeVar("_C", bound="LittleVoice")
@@ -163,6 +163,33 @@ class LittleVoice:
         """
         return ReadResult.from_dict(self._request(_base.read_spec(audio, passage, misread_threshold, filename)))
 
+    def explain(
+        self,
+        audio: AudioInput,
+        *,
+        prompt: Optional[str] = None,
+        key_terms: Optional[Iterable[str]] = None,
+        pause_threshold_ms: Optional[int] = None,
+        count_like_as_filler: Optional[bool] = None,
+        filename: Optional[str] = None,
+    ) -> ExplainResult:
+        """``POST /v1/explain``: a child explaining their thinking (up to 2 minutes). Returns their
+        exact words with timings, pauses, fillers, self-corrections, key terms and word
+        confidence. Features, not scores.
+
+        Args:
+            prompt: the question the child was asked (at most 2000 characters). Echoed back as
+                ``prompt``; never used for transcription.
+            key_terms: words or short phrases to listen for (at most 50, each at most 6 words),
+                e.g. ``["tens", "regroup"]``. Sent as one form field per term.
+            pause_threshold_ms: shortest silence counted as a pause (200-5000; server default 700).
+            count_like_as_filler: count "like" as a filler (server default False).
+        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's or file object's own name, else "audio"). Don't put student names in it.
+        """
+        spec = _base.explain_spec(audio, prompt, key_terms, pause_threshold_ms, count_like_as_filler, filename)
+        return ExplainResult.from_dict(self._request(spec))
+
     def transcribe(self, audio: AudioInput, *, filename: Optional[str] = None) -> TranscribeResult:
         """``POST /v1/transcribe``: a word transcript from the word model."""
         return TranscribeResult.from_dict(self._request(_base.transcribe_spec(audio, filename)))
@@ -284,6 +311,20 @@ class AsyncLittleVoice:
     ) -> ReadResult:
         """``POST /v1/read``."""
         return ReadResult.from_dict(await self._request(_base.read_spec(audio, passage, misread_threshold, filename)))
+
+    async def explain(
+        self,
+        audio: AudioInput,
+        *,
+        prompt: Optional[str] = None,
+        key_terms: Optional[Iterable[str]] = None,
+        pause_threshold_ms: Optional[int] = None,
+        count_like_as_filler: Optional[bool] = None,
+        filename: Optional[str] = None,
+    ) -> ExplainResult:
+        """``POST /v1/explain``."""
+        spec = _base.explain_spec(audio, prompt, key_terms, pause_threshold_ms, count_like_as_filler, filename)
+        return ExplainResult.from_dict(await self._request(spec))
 
     async def transcribe(self, audio: AudioInput, *, filename: Optional[str] = None) -> TranscribeResult:
         """``POST /v1/transcribe``."""

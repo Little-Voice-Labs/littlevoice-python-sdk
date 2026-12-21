@@ -1,8 +1,8 @@
 # Little Voice Python SDK
 
 Python client for the [Little Voice](https://littlevoicelabs.com) API, which scores children's
-speech: the sounds a child said, how they compare to the words they meant to say, and how a
-passage reading went.
+speech: the sounds a child said, how they compare to the words they meant to say, how a
+passage reading went, and how a child explained their thinking.
 
 > **Scores support a teacher's judgment; they are not a diagnosis or placement decision.**
 > Keep this sentence in any UI that shows Little Voice scores.
@@ -61,6 +61,36 @@ Each word's `result` is `correct`, `substitution`, `omission`, `self_correction`
 or `possible_misread` (the word model heard it right but it scored below `misread_threshold`).
 `reading.insertions` lists extra words and repetitions; `reading.flags` and
 `reading.audio_quality` warn about noisy or short recordings.
+
+## Oral reasoning: a child explaining their thinking
+
+```python
+with open("explanation.webm", "rb") as audio:
+    explanation = lv.explain(audio=audio, prompt="How did you solve 23 + 18?", key_terms=["tens", "regroup", "because"])
+print(explanation.key_terms)
+
+for term in explanation.key_terms:
+    print(term.term, term.said, term.count, term.times)   # tens True 2 [1.1, 3.9]
+print(explanation.transcript)                            # their exact words, fillers included
+print(explanation.timing.words_per_minute, explanation.timing.longest_pause_s)
+print(explanation.fillers.count, [c.said for c in explanation.self_corrections])
+```
+
+`explain` takes up to 2 minutes of audio and returns the child's exact words (`words`, each with
+`start`/`end` seconds, a 0-1 `confidence`, and `filler` / `filler_before` / `timing_estimated`
+markers), `timing` (speech time, words per minute, and each `pause` with the word indexes around
+it), `fillers`, `self_corrections` (`repeat` or `restart`, with the word indexes they span),
+`key_terms` (whether and when each was said), `low_confidence_words` and `flags`. These are
+features, not scores.
+
+All arguments but `audio` are optional and are sent only when set:
+
+| Argument | |
+|---|---|
+| `prompt` | The question asked (at most 2000 characters). Echoed back as `explanation.prompt`; never used for transcription. |
+| `key_terms` | Up to 50 words or short phrases (each at most 6 words) to listen for. Sent as one form field per term. |
+| `pause_threshold_ms` | Shortest silence counted as a pause, 200-5000 (default 700). |
+| `count_like_as_filler` | Count "like" as a filler (default `False`). |
 
 ## Other methods
 
@@ -166,6 +196,8 @@ parsing. Compare them with these constants (and treat anything else as unknown).
 | `ReadWordResults` | `ReadWord.result`: `CORRECT`, `SUBSTITUTION`, `OMISSION`, `SELF_CORRECTION`, `NOT_REACHED`, `POSSIBLE_MISREAD` |
 | `InsertionTypes` | `Insertion.type`: `INSERTION`, `REPETITION` |
 | `ReadFlags` | `ReadResult.flags`, e.g. `NOISY_AUDIO`, `POSSIBLE_MISREAD`, `NO_TIMING` |
+| `SelfCorrectionTypes` | `SelfCorrection.type`: `REPEAT`, `RESTART` |
+| `ExplainFlags` | `ExplainResult.flags`: `NOISY_AUDIO`, `FORCED_CHUNK_CUT`, `NO_WORDS_RECOGNISED`, `CONFIDENCE_UNAVAILABLE` |
 | `PhoneErrorTypes` | `PhoneError.type`: `SUBSTITUTION`, `DELETION`, `INSERTION` |
 | `AlignmentOpTypes` | `AlignmentOp.type`: `MATCH` plus the three above |
 | `HealthStatuses`, `WordServiceStatuses` | `Health.status` and `Health.word_service` |
@@ -202,9 +234,9 @@ python examples/quickstart.py ship.wav "ship"
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
-.venv/bin/mypy src
+.venv/bin/mypy src tests
 ```
 
 The live smoke test in `tests/test_live.py` runs only when `LITTLEVOICE_LIVE_BASE_URL` is set
-(plus `LITTLEVOICE_LIVE_API_KEY` if that server needs one; `LITTLEVOICE_LIVE_READ=1` adds read and
-transcribe, which need a word service).
+(plus `LITTLEVOICE_LIVE_API_KEY` if that server needs one; `LITTLEVOICE_LIVE_READ=1` adds read,
+explain and transcribe, which need a word service).

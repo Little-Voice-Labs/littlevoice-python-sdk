@@ -1,7 +1,7 @@
 """Live smoke tests against a real Little Voice server.
 
 Skipped unless LITTLEVOICE_LIVE_BASE_URL is set (LITTLEVOICE_LIVE_API_KEY too, if the server needs a
-key). The read/transcribe tests also need LITTLEVOICE_LIVE_READ=1 (a word service must be up).
+key). The read/explain/transcribe tests also need LITTLEVOICE_LIVE_READ=1 (a word service must be up).
 """
 
 from __future__ import annotations
@@ -76,6 +76,16 @@ def test_live_read(lv: LittleVoice) -> None:
     assert any(w.result != "correct" for w in r.words)
     assert r.insertions
     assert isinstance(r.words_correct_per_minute, float)
+
+
+@needs_read
+def test_live_explain(lv: LittleVoice) -> None:
+    r = lv.explain(audio=READ_CLIP, prompt="Tell me about the story.", key_terms=["dog", "red ball", "kangaroo"])
+    assert "Sam" in r.transcript and r.words
+    assert r.prompt == "Tell me about the story."
+    assert [k.term for k in r.key_terms] == ["dog", "red ball", "kangaroo"]
+    assert r.key_terms[0].said and not r.key_terms[2].said
+    assert r.timing.pause_threshold_ms == 700
 
 
 @needs_read

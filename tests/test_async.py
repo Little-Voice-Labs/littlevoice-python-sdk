@@ -5,7 +5,7 @@ import pytest
 
 from littlevoice import AsyncLittleVoice, InsufficientMinutesError, RateLimitError
 
-from .conftest import META, SCORE_BODY, MakeAsyncClient, error_body, multipart, respond
+from .conftest import EXPLAIN_BODY, META, SCORE_BODY, MakeAsyncClient, error_body, multipart, multipart_all, respond
 
 pytestmark = pytest.mark.anyio
 
@@ -24,14 +24,58 @@ async def test_async_score_headers_and_fields(make_async_client: MakeAsyncClient
 
 
 async def test_async_all_methods(make_async_client: MakeAsyncClient) -> None:
-    lv, rec, _ = make_async_client(*[respond(body={**META, "status": "ok"}) for _ in range(5)])
+    lv, rec, _ = make_async_client(*[respond(body={**META, "status": "ok"}) for _ in range(6)])
     await lv.health()
     await lv.phonemes(AUDIO)
     await lv.read(audio=AUDIO, passage="Sam")
+    await lv.explain(audio=AUDIO)
     await lv.transcribe(AUDIO)
     await lv.g2p("ship")
     await lv.close()
-    assert [r.url.path for r in rec.requests] == ["/healthz", "/v1/phonemes", "/v1/read", "/v1/transcribe", "/v1/g2p"]
+    assert [r.url.path for r in rec.requests] == [
+        "/healthz",
+        "/v1/phonemes",
+        "/v1/read",
+        "/v1/explain",
+        "/v1/transcribe",
+        "/v1/g2p",
+    ]
+
+
+async def test_async_explain_fields_and_result(make_async_client: MakeAsyncClient) -> None:
+    lv, rec, _ = make_async_client(respond(body=EXPLAIN_BODY), respond(body=EXPLAIN_BODY))
+    async with lv:
+        r = await lv.explain(
+            AUDIO,
+            prompt="How did you solve 23 + 18?",
+            key_terms=["tens", "regroup"],
+            pause_threshold_ms=500,
+            count_like_as_filler=False,
+            filename="e.wav",
+        )
+        assert str(rec.last.url) == "https://api.test/v1/explain"
+        assert multipart_all(rec.last) == [
+            ("prompt", b"How did you solve 23 + 18?"),
+            ("key_terms", b"tens"),
+            ("key_terms", b"regroup"),
+            ("pause_threshold_ms", b"500"),
+            ("count_like_as_filler", b"false"),
+            ("audio", AUDIO),
+        ]
+        assert multipart(rec.last)["audio"][0] == "e.wav"
+        assert r.key_terms[0].times == [1.1, None] and r.self_corrections[1].type == "restart"
+        assert r.timing.pauses[0].after_word is None and r.prompt == "How did you solve 23 + 18?"
+        await lv.explain(AUDIO)
+        assert [k for k, _ in multipart_all(rec.last)] == ["audio"]
+
+
+async def test_async_explain_error(make_async_client: MakeAsyncClient) -> None:
+    lv, rec, sleeps = make_async_client(respond(402, error_body("insufficient_minutes")))
+    with pytest.raises(InsufficientMinutesError):
+        await lv.explain(AUDIO, key_terms=["tens"])
+    with pytest.raises(ValueError):
+        await lv.explain(AUDIO, pause_threshold_ms=10)
+    assert len(rec.requests) == 1 and sleeps.calls == []
 
 
 async def test_async_retry_on_429_rate_limited(make_async_client: MakeAsyncClient) -> None:

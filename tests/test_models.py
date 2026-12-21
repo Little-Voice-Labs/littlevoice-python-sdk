@@ -6,6 +6,7 @@ from typing import Any, Dict
 import pytest
 
 from littlevoice import (
+    ExplainResult,
     G2PResult,
     Health,
     PhonemesResult,
@@ -15,7 +16,7 @@ from littlevoice import (
     Usage,
 )
 
-from .conftest import META, SCORE_BODY, USAGE
+from .conftest import EXPLAIN_BODY, META, SCORE_BODY, USAGE
 
 
 def test_usage_minutes_remaining_number() -> None:
@@ -172,3 +173,64 @@ def test_g2p_result() -> None:
 def test_health_minimal() -> None:
     h = Health.from_dict({"status": "loading", "word_service": "down", **META})
     assert h.status == "loading" and h.word_model is None
+
+
+def test_explain_result() -> None:
+    r = ExplainResult.from_dict(EXPLAIN_BODY)
+    assert r.models.word is not None and r.models.word.id == "openai/whisper-large-v3-turbo"
+    assert r.models.phonetic is not None and r.models.phonetic.revision == "abc123"
+    assert r.littlevoice_version == "0.9.0"
+    assert len(r.words) == 13
+    um, tens, and_, then = r.words[0], r.words[5], r.words[11], r.words[12]
+    assert um.filler is True and um.filler_before is False and um.confidence == 0.91
+    assert tens.filler is False and tens.filler_before is True and tens.timing_estimated is False
+    assert and_.timing_estimated is True and and_.confidence is None and and_.start == 4.3
+    assert then.start is None and then.end is None and then.confidence is None
+    t = r.timing
+    assert t.duration_s == 5.0 and t.speech_s == 3.1 and t.words_per_minute == 232.3
+    assert t.pause_threshold_ms == 700 and t.longest_pause_s == 1.1
+    assert t.pauses[0].after_word is None and t.pauses[0].before_word == 0
+    assert t.pauses[1].duration_s == 1.1 and t.pauses[1].after_word == 6
+    f = r.fillers
+    assert f.count == 2 and f.words == ["um"] and f.approximate is True
+    assert f.inferred[0].before_word == 5 and f.inferred[0].at == 1.1 and f.inferred[1].at is None
+    sc = r.self_corrections
+    assert [c.type for c in sc] == ["repeat", "restart"]
+    assert sc[0].words == [3, 4] and sc[0].said == "the the" and sc[0].start == 0.9
+    assert sc[1].start is None and sc[1].end is None and sc[1].words == [7, 9]
+    assert r.key_terms[0].term == "tens" and r.key_terms[0].said is True and r.key_terms[0].count == 2
+    assert r.key_terms[0].times == [1.1, None]
+    assert r.key_terms[1].said is False and r.key_terms[1].times == []
+    lc = r.low_confidence_words[0]
+    assert lc.index == 7 and lc.word == "five" and lc.confidence == 0.42 and lc.start == 3.1
+    assert r.flags == ["confidence_unavailable"] and r.notes[0].startswith("Features, not scores")
+    assert r.chunks[0].forced_cut is False and r.audio_quality.snr_db == 24.5
+    assert r.phonetic_on == "gpu" and r.gpu_seconds == 1.4 and r.processing_s == 1.7
+    assert r.prompt == "How did you solve 23 + 18?"
+    assert r.usage is not None and r.usage.tier == "payg"
+    assert r.raw["a_future_field"] == [1, 2] and r.raw["models"]["phonetic"]["quantized"] == "int8"
+
+
+def test_explain_result_nulls_and_absent_fields() -> None:
+    body: Dict[str, Any] = {
+        **EXPLAIN_BODY,
+        "transcript": "",
+        "words": [],
+        "timing": {"duration_s": 1.0, "speech_s": None, "words_per_minute": None, "pause_threshold_ms": 700, "pauses": [], "longest_pause_s": 0.0},
+        "fillers": {"count": 0, "words": [], "inferred": [], "approximate": True},
+        "self_corrections": [],
+        "key_terms": [],
+        "low_confidence_words": [],
+        "flags": ["no_words_recognised"],
+        "audio_quality": {"snr_db": None, "speech_seconds": 0.0, "noisy": False},
+        "gpu_seconds": None,
+        "prompt": None,
+    }
+    del body["usage"]
+    r = ExplainResult.from_dict(body)
+    assert r.words == [] and r.timing.speech_s is None and r.timing.words_per_minute is None
+    assert r.prompt is None and r.gpu_seconds is None and r.usage is None
+    assert r.audio_quality.snr_db is None and r.flags == ["no_words_recognised"]
+    # a minimal or empty body still parses
+    empty = ExplainResult.from_dict({})
+    assert empty.words == [] and empty.timing.pauses == [] and empty.fillers.count == 0 and empty.prompt is None

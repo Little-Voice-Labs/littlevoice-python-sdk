@@ -63,6 +63,64 @@ SCORE_BODY: Dict[str, Any] = {
     "usage": USAGE,
 }
 
+EXPLAIN_BODY: Dict[str, Any] = {
+    "models": {
+        "word": {"id": "openai/whisper-large-v3-turbo", "revision": "w1", "device": "gpu"},
+        "phonetic": {**MODEL, "quantized": "int8"},
+    },
+    "littlevoice_version": "0.9.0",
+    "transcript": "um I put the the tens together five no six tens and then",
+    "words": [
+        {"word": "um", "start": 0.2, "end": 0.4, "confidence": 0.91, "filler": True},
+        {"word": "I", "start": 0.6, "end": 0.7, "confidence": 0.98},
+        {"word": "put", "start": 0.7, "end": 0.9, "confidence": 0.97},
+        {"word": "the", "start": 0.9, "end": 1.0, "confidence": 0.95},
+        {"word": "the", "start": 1.0, "end": 1.1, "confidence": 0.93},
+        {"word": "tens", "start": 1.1, "end": 1.5, "confidence": 0.88, "filler_before": True},
+        {"word": "together", "start": 1.5, "end": 2.0, "confidence": 0.9},
+        {"word": "five", "start": 3.1, "end": 3.4, "confidence": 0.42},
+        {"word": "no", "start": 3.4, "end": 3.6, "confidence": 0.8},
+        {"word": "six", "start": 3.6, "end": 3.9, "confidence": 0.85},
+        {"word": "tens", "start": 3.9, "end": 4.3, "confidence": 0.9},
+        {"word": "and", "start": 4.3, "end": 4.4, "confidence": None, "timing_estimated": True},
+        {"word": "then", "start": None, "end": None, "confidence": None},
+    ],
+    "timing": {
+        "duration_s": 5.0,
+        "speech_s": 3.1,
+        "words_per_minute": 232.3,
+        "pause_threshold_ms": 700,
+        "pauses": [
+            {"start": 0.0, "end": 0.2, "duration_s": 0.2, "after_word": None, "before_word": 0},
+            {"start": 2.0, "end": 3.1, "duration_s": 1.1, "after_word": 6, "before_word": 7},
+        ],
+        "longest_pause_s": 1.1,
+    },
+    "fillers": {"count": 2, "words": ["um"], "inferred": [{"before_word": 5, "at": 1.1}, {"before_word": 12, "at": None}], "approximate": True},
+    "self_corrections": [
+        {"start": 0.9, "end": 1.1, "type": "repeat", "said": "the the", "words": [3, 4]},
+        {"start": None, "end": None, "type": "restart", "said": "five no six", "words": [7, 9]},
+    ],
+    "key_terms": [
+        {"term": "tens", "said": True, "count": 2, "times": [1.1, None]},
+        {"term": "regroup", "said": False, "count": 0, "times": []},
+    ],
+    "low_confidence_words": [{"index": 7, "word": "five", "start": 3.1, "confidence": 0.42}],
+    "flags": ["confidence_unavailable"],
+    "notes": ["Features, not scores: these describe how the child explained, not whether they are right."],
+    "chunks": [{"index": 0, "start": 0.0, "end": 5.0, "forced_cut": False, "text": "um I put the the tens together five no six tens and then"}],
+    "audio_quality": {"snr_db": 24.5, "speech_seconds": 3.4, "noisy": False},
+    "duration_s": 5.0,
+    "phonetic_s": 0.3,
+    "phonetic_on": "gpu",
+    "word_service_s": 1.2,
+    "gpu_seconds": 1.4,
+    "processing_s": 1.7,
+    "prompt": "How did you solve 23 + 18?",
+    "usage": USAGE,
+    "a_future_field": [1, 2],
+}
+
 Item = Union[httpx.Response, Exception]
 
 
@@ -116,6 +174,19 @@ def multipart(request: httpx.Request) -> Dict[str, Tuple[Optional[str], bytes, O
         assert isinstance(name, str) and isinstance(payload, bytes)
         ctype = part.get("content-type")
         out[name] = (part.get_filename(), payload, str(ctype) if ctype else None)
+    return out
+
+
+def multipart_all(request: httpx.Request) -> List[Tuple[str, bytes]]:
+    """Every (name, content) part in order, repeated names included."""
+    raw = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content
+    msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(raw)
+    out: List[Tuple[str, bytes]] = []
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        payload = part.get_payload(decode=True)
+        assert isinstance(name, str) and isinstance(payload, bytes)
+        out.append((name, payload))
     return out
 
 

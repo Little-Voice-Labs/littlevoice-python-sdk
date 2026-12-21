@@ -20,12 +20,14 @@ from typing import Final
 __all__ = [
     "AlignmentOpTypes",
     "ErrorCodes",
+    "ExplainFlags",
     "HealthStatuses",
     "InsertionTypes",
     "PhoneErrorTypes",
     "ReadFlags",
     "ReadWordResults",
     "ScoreModes",
+    "SelfCorrectionTypes",
     "WordServiceStatuses",
 ]
 
@@ -82,6 +84,28 @@ class ReadFlags:
     """Words were attempted but no reading time could be measured, so there is no words-correct-per-minute."""
 
 
+class SelfCorrectionTypes:
+    """Values of :attr:`SelfCorrection.type`: how a child corrected themselves while explaining."""
+
+    REPEAT: Final = "repeat"
+    """Words said again ("the the", "I think I think")."""
+    RESTART: Final = "restart"
+    """Started again after a correction word ("five, no, six")."""
+
+
+class ExplainFlags:
+    """Values in :attr:`ExplainResult.flags`: reasons an explanation result needs care."""
+
+    NOISY_AUDIO: Final = "noisy_audio"
+    """Background noise was high enough to affect the result."""
+    FORCED_CHUNK_CUT: Final = "forced_chunk_cut"
+    """A long stretch of speech had to be cut without a pause."""
+    NO_WORDS_RECOGNISED: Final = "no_words_recognised"
+    """The word model recognised no words."""
+    CONFIDENCE_UNAVAILABLE: Final = "confidence_unavailable"
+    """The word model gave no confidence for some words, so ``low_confidence_words`` may be incomplete."""
+
+
 class PhoneErrorTypes:
     """Values of :attr:`PhoneError.type`: the sound errors in a scored word."""
 
@@ -123,7 +147,7 @@ class WordServiceStatuses:
     UP: Final = "up"
     """Available."""
     DOWN: Final = "down"
-    """Unavailable: read and transcribe fail with ``word_service_unavailable``."""
+    """Unavailable: read, explain and transcribe fail with ``word_service_unavailable``."""
     CONFIGURED: Final = "configured"
     """Configured but not probed (probing would start a GPU); assumed up until a call fails."""
 
@@ -156,7 +180,7 @@ class ErrorCodes:
     BAD_REQUEST: Final = "bad_request"
     """422: a field is missing or out of range."""
     WORD_SERVICE_UNAVAILABLE: Final = "word_service_unavailable"
-    """503: the word model is unavailable; read and transcribe fail, phoneme endpoints still work."""
+    """503: the word model is unavailable; read, explain and transcribe fail, phoneme endpoints still work."""
     SERVICE_UNAVAILABLE: Final = "service_unavailable"
     """503: the API can't check keys right now. Retried automatically."""
     MODEL_NOT_LOADED: Final = "model_not_loaded"

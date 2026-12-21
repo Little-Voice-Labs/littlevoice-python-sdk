@@ -7,6 +7,8 @@ from littlevoice import (
     AlignmentOpTypes,
     APIError,
     ErrorCodes,
+    ExplainFlags,
+    ExplainResult,
     HealthStatuses,
     InsertionTypes,
     PhoneErrorTypes,
@@ -14,10 +16,11 @@ from littlevoice import (
     ReadResult,
     ReadWordResults,
     ScoreModes,
+    SelfCorrectionTypes,
     WordServiceStatuses,
 )
 
-from .conftest import SCORE_BODY, MakeClient, error_body, multipart, respond
+from .conftest import EXPLAIN_BODY, SCORE_BODY, MakeClient, error_body, multipart, respond
 from .test_models import READ_BODY
 
 
@@ -41,6 +44,13 @@ def test_values_match_the_wire() -> None:
         ReadFlags.POSSIBLE_MISREAD,
         ReadFlags.NO_TIMING,
     ] == ["noisy_audio", "forced_chunk_cut", "no_words_recognised", "self_correction_heuristic", "possible_misread", "no_timing"]
+    assert [SelfCorrectionTypes.REPEAT, SelfCorrectionTypes.RESTART] == ["repeat", "restart"]
+    assert [
+        ExplainFlags.NOISY_AUDIO,
+        ExplainFlags.FORCED_CHUNK_CUT,
+        ExplainFlags.NO_WORDS_RECOGNISED,
+        ExplainFlags.CONFIDENCE_UNAVAILABLE,
+    ] == ["noisy_audio", "forced_chunk_cut", "no_words_recognised", "confidence_unavailable"]
     assert [PhoneErrorTypes.SUBSTITUTION, PhoneErrorTypes.DELETION, PhoneErrorTypes.INSERTION] == [
         "substitution",
         "deletion",
@@ -119,6 +129,12 @@ def test_parsed_values_compare_with_the_constants() -> None:
     assert r.words[2].result == ReadWordResults.POSSIBLE_MISREAD
     assert r.insertions[0].type == InsertionTypes.INSERTION
     assert ReadFlags.NOISY_AUDIO in r.flags
+
+
+def test_explain_values_compare_with_the_constants() -> None:
+    r = ExplainResult.from_dict(EXPLAIN_BODY)
+    assert [c.type for c in r.self_corrections] == [SelfCorrectionTypes.REPEAT, SelfCorrectionTypes.RESTART]
+    assert ExplainFlags.CONFIDENCE_UNAVAILABLE in r.flags
 
 
 def test_error_code_can_be_matched_with_a_constant(make_client: MakeClient) -> None:

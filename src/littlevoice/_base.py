@@ -9,7 +9,7 @@ import re
 import random
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import IO, Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import IO, Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 import httpx
 
@@ -142,7 +142,8 @@ class RequestSpec:
     method: str
     path: str
     params: Optional[Dict[str, str]] = None
-    fields: Optional[Dict[str, str]] = None
+    fields: Optional[Dict[str, Union[str, List[str]]]] = None
+    """Form fields; a list value is sent as one repeated field per item."""
     audio: Optional[Audio] = None
 
 
@@ -180,7 +181,7 @@ def score_spec(
 ) -> RequestSpec:
     if not text and not expected_ipa:
         raise ValueError("score needs text or expected_ipa")
-    fields: Dict[str, str] = {}
+    fields: Dict[str, Union[str, List[str]]] = {}
     if text is not None:
         fields["text"] = _check_str("text", text)
     if expected_ipa is not None:
@@ -208,13 +209,43 @@ def read_spec(
         raise TypeError("passage must be a str")
     if not passage.strip():
         raise ValueError("passage must not be empty")
-    fields = {"passage": passage}
+    fields: Dict[str, Union[str, List[str]]] = {"passage": passage}
     if misread_threshold is not None:
         check_number("misread_threshold", misread_threshold)
         if not 0 < misread_threshold <= 100:
             raise ValueError("misread_threshold must be greater than 0 and at most 100")
         fields["misread_threshold"] = format_number(misread_threshold)
     return RequestSpec("POST", "/v1/read", fields=fields, audio=read_audio(audio, filename))
+
+
+def explain_spec(
+    audio: Any,
+    prompt: Optional[str],
+    key_terms: Optional[Iterable[str]],
+    pause_threshold_ms: Optional[int],
+    count_like_as_filler: Optional[bool],
+    filename: Optional[str] = None,
+) -> RequestSpec:
+    fields: Dict[str, Union[str, List[str]]] = {}
+    if prompt is not None:
+        fields["prompt"] = _check_str("prompt", prompt)
+    if key_terms is not None:
+        if isinstance(key_terms, (str, bytes)):
+            raise TypeError("key_terms must be a list of str, not a single string")
+        terms = [_check_str("key_terms item", t) for t in key_terms]
+        if terms:
+            fields["key_terms"] = terms
+    if pause_threshold_ms is not None:
+        if isinstance(pause_threshold_ms, bool) or not isinstance(pause_threshold_ms, int):
+            raise TypeError("pause_threshold_ms must be an int")
+        if not 200 <= pause_threshold_ms <= 5000:
+            raise ValueError("pause_threshold_ms must be from 200 to 5000")
+        fields["pause_threshold_ms"] = str(pause_threshold_ms)
+    if count_like_as_filler is not None:
+        if not isinstance(count_like_as_filler, bool):
+            raise TypeError("count_like_as_filler must be a bool")
+        fields["count_like_as_filler"] = "true" if count_like_as_filler else "false"
+    return RequestSpec("POST", "/v1/explain", fields=fields, audio=read_audio(audio, filename))
 
 
 def g2p_spec(text: str) -> RequestSpec:

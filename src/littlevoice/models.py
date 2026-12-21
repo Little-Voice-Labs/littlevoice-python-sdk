@@ -33,6 +33,15 @@ __all__ = [
     "Insertion",
     "ReadResult",
     "TranscribeResult",
+    "ExplainWord",
+    "Pause",
+    "ExplainTiming",
+    "InferredFiller",
+    "Fillers",
+    "SelfCorrection",
+    "KeyTerm",
+    "LowConfidenceWord",
+    "ExplainResult",
     "G2PWord",
     "G2PResult",
 ]
@@ -94,6 +103,20 @@ def _bool(d: Json, key: str) -> bool:
 def _str_list(d: Json, key: str) -> List[str]:
     v = d.get(key)
     return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def _int_list(d: Json, key: str) -> List[int]:
+    v = d.get(key)
+    if not isinstance(v, list):
+        return []
+    return [int(x) for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)]
+
+
+def _opt_float_list(d: Json, key: str) -> List[Optional[float]]:
+    v = d.get(key)
+    if not isinstance(v, list):
+        return []
+    return [None if isinstance(x, bool) or not isinstance(x, (int, float)) else float(x) for x in v]
 
 
 def _str_map(d: Json, key: str) -> Optional[Dict[str, str]]:
@@ -615,6 +638,234 @@ class TranscribeResult:
             word_service_s=_float(d, "word_service_s"),
             processing_s=_float(d, "processing_s"),
             gpu_seconds=_opt_float(d, "gpu_seconds"),
+            usage=_usage(d),
+            raw=dict(d),
+        )
+
+
+# --- explain ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ExplainWord:
+    """One word the child said, fillers and restarts included. Times are seconds from the start
+    of the audio; ``confidence`` is 0-1. Each is ``None`` when unavailable.
+
+    ``filler``: the word is a filler (um, uh ...; "like" too with ``count_like_as_filler``).
+    ``filler_before``: an unwritten filler was probably just before this word (inferred).
+    ``timing_estimated``: no sounds were matched to this word, so its times are spaced evenly.
+    """
+
+    word: str
+    start: Optional[float] = None
+    end: Optional[float] = None
+    confidence: Optional[float] = None
+    filler: bool = False
+    filler_before: bool = False
+    timing_estimated: bool = False
+
+    @classmethod
+    def from_dict(cls, d: Json) -> ExplainWord:
+        return cls(
+            word=_str(d, "word"),
+            start=_opt_float(d, "start"),
+            end=_opt_float(d, "end"),
+            confidence=_opt_float(d, "confidence"),
+            filler=_bool(d, "filler"),
+            filler_before=_bool(d, "filler_before"),
+            timing_estimated=_bool(d, "timing_estimated"),
+        )
+
+
+@dataclass(frozen=True)
+class Pause:
+    """A silence at least ``pause_threshold_ms`` long. ``after_word`` and ``before_word`` index
+    :attr:`ExplainResult.words`; ``None`` at the start or end of the recording."""
+
+    start: float
+    end: float
+    duration_s: float
+    after_word: Optional[int] = None
+    before_word: Optional[int] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> Pause:
+        return cls(
+            start=_float(d, "start"),
+            end=_float(d, "end"),
+            duration_s=_float(d, "duration_s"),
+            after_word=_opt_int(d, "after_word"),
+            before_word=_opt_int(d, "before_word"),
+        )
+
+
+@dataclass(frozen=True)
+class ExplainTiming:
+    """``speech_s`` runs from the first word to the last, less the pauses; ``words_per_minute``
+    counts non-filler words per minute of ``speech_s``. Both are ``None`` when there are no words."""
+
+    duration_s: float
+    pause_threshold_ms: int
+    pauses: List[Pause]
+    longest_pause_s: float
+    speech_s: Optional[float] = None
+    words_per_minute: Optional[float] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> ExplainTiming:
+        return cls(
+            duration_s=_float(d, "duration_s"),
+            pause_threshold_ms=_int(d, "pause_threshold_ms"),
+            pauses=_list(d, "pauses", Pause.from_dict),
+            longest_pause_s=_float(d, "longest_pause_s"),
+            speech_s=_opt_float(d, "speech_s"),
+            words_per_minute=_opt_float(d, "words_per_minute"),
+        )
+
+
+@dataclass(frozen=True)
+class InferredFiller:
+    """A filler probably said just before word ``before_word`` but not written by the word model."""
+
+    before_word: int
+    at: Optional[float] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> InferredFiller:
+        return cls(before_word=_int(d, "before_word"), at=_opt_float(d, "at"))
+
+
+@dataclass(frozen=True)
+class Fillers:
+    """``count`` is the fillers written (``words``) plus those inferred."""
+
+    count: int
+    words: List[str]
+    inferred: List[InferredFiller]
+    approximate: bool
+
+    @classmethod
+    def from_dict(cls, d: Json) -> Fillers:
+        return cls(
+            count=_int(d, "count"),
+            words=_str_list(d, "words"),
+            inferred=_list(d, "inferred", InferredFiller.from_dict),
+            approximate=_bool(d, "approximate"),
+        )
+
+
+@dataclass(frozen=True)
+class SelfCorrection:
+    """``type`` is ``"repeat"`` or ``"restart"`` (:class:`SelfCorrectionTypes`); ``words`` is the
+    first and last index into :attr:`ExplainResult.words`."""
+
+    type: str
+    said: str
+    words: List[int]
+    start: Optional[float] = None
+    end: Optional[float] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> SelfCorrection:
+        return cls(
+            type=_str(d, "type"),
+            said=_str(d, "said"),
+            words=_int_list(d, "words"),
+            start=_opt_float(d, "start"),
+            end=_opt_float(d, "end"),
+        )
+
+
+@dataclass(frozen=True)
+class KeyTerm:
+    """Whether a key term was said, and when (seconds; an entry is ``None`` if untimed)."""
+
+    term: str
+    said: bool
+    count: int
+    times: List[Optional[float]]
+
+    @classmethod
+    def from_dict(cls, d: Json) -> KeyTerm:
+        return cls(
+            term=_str(d, "term"),
+            said=_bool(d, "said"),
+            count=_int(d, "count"),
+            times=_opt_float_list(d, "times"),
+        )
+
+
+@dataclass(frozen=True)
+class LowConfidenceWord:
+    """A word the word model was unsure of. ``index`` is into :attr:`ExplainResult.words`."""
+
+    index: int
+    word: str
+    confidence: float
+    start: Optional[float] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> LowConfidenceWord:
+        return cls(
+            index=_int(d, "index"),
+            word=_str(d, "word"),
+            confidence=_float(d, "confidence"),
+            start=_opt_float(d, "start"),
+        )
+
+
+@dataclass(frozen=True)
+class ExplainResult:
+    """A child explaining their thinking: their exact words with timings, pauses, fillers,
+    self-corrections, key terms and word confidence. Features, not scores. ``flags`` holds reasons
+    the result needs care (:class:`ExplainFlags`); ``prompt`` is echoed as sent."""
+
+    models: ReadModels
+    littlevoice_version: str
+    transcript: str
+    words: List[ExplainWord]
+    timing: ExplainTiming
+    fillers: Fillers
+    self_corrections: List[SelfCorrection]
+    key_terms: List[KeyTerm]
+    low_confidence_words: List[LowConfidenceWord]
+    flags: List[str]
+    notes: List[str]
+    chunks: List[Chunk]
+    audio_quality: AudioQuality
+    duration_s: float
+    phonetic_s: float
+    phonetic_on: str
+    word_service_s: float
+    processing_s: float
+    gpu_seconds: Optional[float] = None
+    prompt: Optional[str] = None
+    usage: Optional[Usage] = None
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> ExplainResult:
+        return cls(
+            models=ReadModels.from_dict(_dict(d.get("models"))),
+            littlevoice_version=_str(d, "littlevoice_version"),
+            transcript=_str(d, "transcript"),
+            words=_list(d, "words", ExplainWord.from_dict),
+            timing=ExplainTiming.from_dict(_dict(d.get("timing"))),
+            fillers=Fillers.from_dict(_dict(d.get("fillers"))),
+            self_corrections=_list(d, "self_corrections", SelfCorrection.from_dict),
+            key_terms=_list(d, "key_terms", KeyTerm.from_dict),
+            low_confidence_words=_list(d, "low_confidence_words", LowConfidenceWord.from_dict),
+            flags=_str_list(d, "flags"),
+            notes=_str_list(d, "notes"),
+            chunks=_list(d, "chunks", Chunk.from_dict),
+            audio_quality=AudioQuality.from_dict(_dict(d.get("audio_quality"))),
+            duration_s=_float(d, "duration_s"),
+            phonetic_s=_float(d, "phonetic_s"),
+            phonetic_on=_str(d, "phonetic_on"),
+            word_service_s=_float(d, "word_service_s"),
+            processing_s=_float(d, "processing_s"),
+            gpu_seconds=_opt_float(d, "gpu_seconds"),
+            prompt=_opt_str(d, "prompt"),
             usage=_usage(d),
             raw=dict(d),
         )

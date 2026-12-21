@@ -20,7 +20,7 @@ from littlevoice import (
     RateLimitError,
 )
 
-from .conftest import META, SCORE_BODY, USAGE, MakeClient, error_body, multipart, respond
+from .conftest import EXPLAIN_BODY, META, SCORE_BODY, USAGE, MakeClient, error_body, multipart, multipart_all, respond
 
 AUDIO = b"RIFF....WAVEfake-audio"
 
@@ -213,6 +213,114 @@ def test_read_fields(make_client: MakeClient) -> None:
     assert set(parts) == {"audio", "passage"}
     lv.read(audio=AUDIO, passage="Sam has a dog.", misread_threshold=35)
     assert multipart(rec.last)["misread_threshold"][1] == b"35"
+
+
+def test_explain_sends_all_fields_with_repeated_key_terms(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
+    lv.explain(
+        AUDIO,
+        prompt="How did you solve 23 + 18?",
+        key_terms=["tens", "regroup", "because"],
+        pause_threshold_ms=900,
+        count_like_as_filler=True,
+        filename="e.webm",
+    )
+    req = rec.last
+    assert req.method == "POST" and str(req.url) == "https://api.test/v1/explain"
+    assert req.headers["authorization"] == "Bearer lv_test_key"
+    assert sorted(multipart_all(req)) == sorted(
+        [
+            ("audio", AUDIO),
+            ("prompt", b"How did you solve 23 + 18?"),
+            ("key_terms", b"tens"),
+            ("key_terms", b"regroup"),
+            ("key_terms", b"because"),
+            ("pause_threshold_ms", b"900"),
+            ("count_like_as_filler", b"true"),
+        ]
+    )
+    # one field per term, in the caller's order
+    assert [v for k, v in multipart_all(req) if k == "key_terms"] == [b"tens", b"regroup", b"because"]
+    assert multipart(req)["audio"][0] == "e.webm"
+
+
+def test_explain_sends_only_audio_when_nothing_is_set(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY), respond(body=EXPLAIN_BODY))
+    lv.explain(AUDIO)
+    assert [k for k, _ in multipart_all(rec.last)] == ["audio"]
+    # an empty key_terms list sends nothing either
+    lv.explain(AUDIO, key_terms=[])
+    assert [k for k, _ in multipart_all(rec.last)] == ["audio"]
+
+
+def test_explain_count_like_as_filler_false_is_sent(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
+    lv.explain(AUDIO, count_like_as_filler=False, key_terms=("tens",))
+    parts = multipart_all(rec.last)
+    assert ("count_like_as_filler", b"false") in parts and ("key_terms", b"tens") in parts
+
+
+def test_explain_website_example(make_client: MakeClient, tmp_path: Path) -> None:
+    """The Python example on littlevoicelabs.com/oral-reasoning, as written."""
+    clip = tmp_path / "explanation.webm"
+    clip.write_bytes(AUDIO)
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
+    with open(clip, "rb") as audio:
+        explanation = lv.explain(audio=audio, prompt="How did you solve 23 + 18?", key_terms=["tens", "regroup", "because"])
+    assert multipart(rec.last)["audio"][:2] == ("explanation.webm", AUDIO)
+    assert [k.term for k in explanation.key_terms] == ["tens", "regroup"]
+    assert explanation.prompt == "How did you solve 23 + 18?"
+
+
+@pytest.mark.parametrize(
+    "kwargs, exc",
+    [
+        ({"key_terms": "tens"}, TypeError),
+        ({"key_terms": ["tens", 3]}, TypeError),
+        ({"prompt": 5}, TypeError),
+        ({"pause_threshold_ms": 199}, ValueError),
+        ({"pause_threshold_ms": 5001}, ValueError),
+        ({"pause_threshold_ms": 700.0}, TypeError),
+        ({"pause_threshold_ms": True}, TypeError),
+        ({"count_like_as_filler": "true"}, TypeError),
+    ],
+)
+def test_explain_validation(make_client: MakeClient, kwargs: Dict[str, Any], exc: Type[Exception]) -> None:
+    lv, rec, _ = make_client()
+    with pytest.raises(exc):
+        lv.explain(AUDIO, **kwargs)
+    assert rec.requests == []
+
+
+def test_explain_accepts_threshold_bounds(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY), respond(body=EXPLAIN_BODY))
+    lv.explain(AUDIO, pause_threshold_ms=200)
+    assert multipart(rec.last)["pause_threshold_ms"][1] == b"200"
+    lv.explain(AUDIO, pause_threshold_ms=5000)
+    assert multipart(rec.last)["pause_threshold_ms"][1] == b"5000"
+
+
+def test_explain_errors(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(
+        respond(422, error_body("bad_request", "key_terms has more than 50 terms.")),
+        respond(429, error_body("daily_passage_limit")),
+        respond(503, error_body("word_service_unavailable")),
+        respond(503, error_body("word_service_unavailable")),
+        respond(503, error_body("word_service_unavailable")),
+        max_retries=2,
+    )
+    with pytest.raises(APIError) as info:
+        lv.explain(AUDIO, key_terms=["tens"])
+    assert info.value.status == 422 and info.value.code == "bad_request"
+    assert info.value.message == "key_terms has more than 50 terms."
+    with pytest.raises(RateLimitError) as limit:
+        lv.explain(AUDIO)
+    assert limit.value.code == "daily_passage_limit"
+    assert len(rec.requests) == 2 and sleeps.calls == []  # neither is retried
+    with pytest.raises(APIError) as down:
+        lv.explain(AUDIO)
+    assert down.value.code == "word_service_unavailable"
+    assert len(rec.requests) == 5 and len(sleeps.calls) == 2  # 503 is retried
 
 
 def test_phonemes_and_transcribe_send_only_audio(make_client: MakeClient) -> None:
@@ -510,6 +618,15 @@ def test_score_result_parsed(make_client: MakeClient) -> None:
     assert r.alignment[1].start is None
     assert r.usage is not None and r.usage.minutes_remaining == 87.5 and not r.usage.minutes_unlimited
     assert r.raw == SCORE_BODY
+
+
+def test_explain_result_parsed(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(body=EXPLAIN_BODY))
+    r = lv.explain(AUDIO, prompt="How did you solve 23 + 18?")
+    assert r.transcript.startswith("um I put")
+    assert r.words[0].filler is True and r.timing.pauses[1].after_word == 6
+    assert r.usage is not None and r.usage.minutes_remaining == 87.5
+    assert r.raw == EXPLAIN_BODY
 
 
 def test_unknown_response_is_not_a_json_object(make_client: MakeClient) -> None:
