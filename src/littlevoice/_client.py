@@ -54,6 +54,12 @@ class LittleVoice:
         self._sleep = _sleep or time.sleep
 
     @property
+    def api_key(self) -> Optional[str]:
+        """The API key this client sends (the ``api_key`` argument, else ``LITTLEVOICE_API_KEY``),
+        or None when it sends none. Keep it out of logs."""
+        return self._config.api_key
+
+    @property
     def base_url(self) -> str:
         return self._config.base_url
 
@@ -187,6 +193,12 @@ class AsyncLittleVoice:
         self._owns_client = http_client is None
         self._client = http_client if http_client is not None else httpx.AsyncClient(transport=transport)
         self._sleep = _sleep or asyncio.sleep
+
+    @property
+    def api_key(self) -> Optional[str]:
+        """The API key this client sends (the ``api_key`` argument, else ``LITTLEVOICE_API_KEY``),
+        or None when it sends none. Keep it out of logs."""
+        return self._config.api_key
 
     @property
     def base_url(self) -> str:

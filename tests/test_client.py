@@ -62,6 +62,16 @@ def test_env_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen == {"url": "http://127.0.0.1:8080/healthz", "auth": "Bearer lv_env"}
 
 
+def test_api_key_accessor(monkeypatch: pytest.MonkeyPatch) -> None:
+    with LittleVoice() as lv:
+        assert lv.api_key is None
+    monkeypatch.setenv("LITTLEVOICE_API_KEY", "lv_env")
+    with LittleVoice() as lv:
+        assert lv.api_key == "lv_env"
+    with LittleVoice(api_key="lv_test_explicit") as lv:
+        assert lv.api_key == "lv_test_explicit"
+
+
 def test_default_base_url() -> None:
     with LittleVoice() as lv:
         assert lv.base_url == "https://api.littlevoicelabs.com"

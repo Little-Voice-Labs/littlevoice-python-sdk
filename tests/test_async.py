@@ -95,3 +95,13 @@ async def test_async_filename(make_async_client: MakeAsyncClient) -> None:
     assert multipart(rec.last)["audio"][0] == "r.wav"
     await lv.transcribe(AUDIO, filename="t.wav")
     assert multipart(rec.last)["audio"][0] == "t.wav"
+
+
+async def test_async_api_key_accessor(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with AsyncLittleVoice() as lv:
+        assert lv.api_key is None
+    monkeypatch.setenv("LITTLEVOICE_API_KEY", "lv_env")
+    async with AsyncLittleVoice() as lv:
+        assert lv.api_key == "lv_env"
+    async with AsyncLittleVoice(api_key="lv_test_explicit") as lv:
+        assert lv.api_key == "lv_test_explicit"
