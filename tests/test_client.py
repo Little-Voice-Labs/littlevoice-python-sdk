@@ -1,0 +1,456 @@
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from typing import Any, Dict, Type
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+import littlevoice
+from littlevoice import (
+    APIConnectionError,
+    APIError,
+    APITimeoutError,
+    AuthenticationError,
+    InsufficientMinutesError,
+    LittleVoice,
+    PermissionDeniedError,
+    RateLimitError,
+)
+
+from .conftest import META, SCORE_BODY, USAGE, MakeClient, error_body, multipart, respond
+
+AUDIO = b"RIFF....WAVEfake-audio"
+
+
+# --- configuration and headers ----------------------------------------------------------------
+
+
+def test_auth_header_user_agent_and_accept(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={**META, "text": "ship", "expected_ipa": "ʃ ɪ p", "words": []}))
+    lv.g2p("ship")
+    req = rec.last
+    assert req.headers["authorization"] == "Bearer lv_test_key"
+    assert req.headers["user-agent"] == "littlevoice-python/0.1.0"
+    assert req.headers["accept"] == "application/json"
+    assert littlevoice.__version__ == "0.1.0"
+
+
+def test_no_key_sends_no_authorization(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={"status": "ok", **META, "word_service": "up"}), api_key=None)
+    lv.health()
+    assert "authorization" not in rec.last.headers
+
+
+def test_env_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LITTLEVOICE_API_KEY", "lv_env")
+    monkeypatch.setenv("LITTLEVOICE_BASE_URL", "http://127.0.0.1:8080///")
+    seen: Dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json={"status": "ok", **META, "word_service": "up"})
+
+    with LittleVoice(transport=httpx.MockTransport(handler)) as lv:
+        assert lv.base_url == "http://127.0.0.1:8080"
+        assert lv.timeout == 300
+        assert lv.max_retries == 2
+        lv.health()
+    assert seen == {"url": "http://127.0.0.1:8080/healthz", "auth": "Bearer lv_env"}
+
+
+def test_default_base_url() -> None:
+    with LittleVoice() as lv:
+        assert lv.base_url == "https://api.littlevoicelabs.com"
+
+
+def test_timeout_is_passed_per_request(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={"status": "ok", **META}), timeout=12.5)
+    lv.health()
+    assert rec.last.extensions["timeout"]["read"] == 12.5
+
+
+def test_external_http_client_is_not_closed() -> None:
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    with LittleVoice(http_client=http) as lv:
+        lv.health()
+    assert not http.is_closed
+    http.close()
+
+
+# --- multipart fields -------------------------------------------------------------------------
+
+
+def test_score_sends_only_given_fields(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=SCORE_BODY))
+    lv.score(audio=AUDIO, text="ship")
+    req = rec.last
+    assert req.method == "POST"
+    assert str(req.url) == "https://api.test/v1/score"
+    parts = multipart(req)
+    assert set(parts) == {"audio", "text"}
+    assert parts["audio"] == ("audio", AUDIO, "application/octet-stream")
+    assert parts["text"][1] == b"ship"
+
+
+def test_score_sends_all_fields_as_plain_numbers(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=SCORE_BODY))
+    lv.score(audio=AUDIO, text="ship", expected_ipa="ʃ ɪ p", tolerance=1, mode="gop", gop_threshold=50.0)
+    parts = multipart(rec.last)
+    assert {k: v[1].decode() for k, v in parts.items() if k != "audio"} == {
+        "text": "ship",
+        "expected_ipa": "ʃ ɪ p",
+        "tolerance": "1",
+        "mode": "gop",
+        "gop_threshold": "50",
+    }
+
+
+def test_number_formatting_has_no_exponent(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=SCORE_BODY), respond(body=SCORE_BODY))
+    lv.score(audio=AUDIO, text="a", gop_threshold=0.5)
+    assert multipart(rec.last)["gop_threshold"][1] == b"0.5"
+    lv.score(audio=AUDIO, text="a", gop_threshold=1e-7)
+    assert multipart(rec.last)["gop_threshold"][1] == b"0.0000001"
+
+
+def test_audio_from_path_uses_filename(make_client: MakeClient, tmp_path: Path) -> None:
+    clip = tmp_path / "ship_red.wav"
+    clip.write_bytes(AUDIO)
+    lv, rec, _ = make_client(respond(body=SCORE_BODY), respond(body=SCORE_BODY))
+    lv.score(audio=clip, text="ship")
+    assert multipart(rec.last)["audio"][:2] == ("ship_red.wav", AUDIO)
+    lv.score(audio=str(clip), text="ship")
+    assert multipart(rec.last)["audio"][:2] == ("ship_red.wav", AUDIO)
+
+
+def test_audio_from_file_object(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=SCORE_BODY))
+    lv.score(audio=io.BytesIO(AUDIO), text="ship")
+    assert multipart(rec.last)["audio"][:2] == ("audio", AUDIO)
+
+
+def test_text_mode_file_is_rejected(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client()
+    with pytest.raises(TypeError):
+        lv.phonemes(io.StringIO("not bytes"))  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        lv.phonemes(123)  # type: ignore[arg-type]
+    assert rec.requests == []
+
+
+def test_read_fields(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={}), respond(body={}))
+    lv.read(audio=AUDIO, passage="Sam has a dog.")
+    parts = multipart(rec.last)
+    assert str(rec.last.url) == "https://api.test/v1/read"
+    assert set(parts) == {"audio", "passage"}
+    lv.read(audio=AUDIO, passage="Sam has a dog.", misread_threshold=35)
+    assert multipart(rec.last)["misread_threshold"][1] == b"35"
+
+
+def test_phonemes_and_transcribe_send_only_audio(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={}), respond(body={}))
+    lv.phonemes(AUDIO)
+    assert str(rec.last.url) == "https://api.test/v1/phonemes"
+    assert set(multipart(rec.last)) == {"audio"}
+    lv.transcribe(audio=AUDIO)
+    assert str(rec.last.url) == "https://api.test/v1/transcribe"
+    assert set(multipart(rec.last)) == {"audio"}
+
+
+def test_g2p_url_encodes_text(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={}))
+    lv.g2p("ship & red?")
+    req = rec.last
+    assert req.method == "GET"
+    assert urlsplit(str(req.url)).path == "/v1/g2p"
+    assert parse_qs(urlsplit(str(req.url)).query) == {"text": ["ship & red?"]}
+
+
+# --- argument validation ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "kwargs, exc",
+    [
+        ({}, ValueError),
+        ({"text": ""}, ValueError),
+        ({"text": "ship", "tolerance": -1}, ValueError),
+        ({"text": "ship", "tolerance": 1.5}, TypeError),
+        ({"text": "ship", "gop_threshold": 0}, ValueError),
+        ({"text": "ship", "gop_threshold": 100.5}, ValueError),
+        ({"text": "ship", "gop_threshold": "50"}, TypeError),
+    ],
+)
+def test_score_validation(make_client: MakeClient, kwargs: Dict[str, Any], exc: Type[Exception]) -> None:
+    lv, rec, _ = make_client()
+    with pytest.raises(exc):
+        lv.score(audio=AUDIO, **kwargs)
+    assert rec.requests == []
+
+
+def test_score_accepts_expected_ipa_alone(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=SCORE_BODY))
+    lv.score(audio=AUDIO, expected_ipa="ʃ ɪ p")
+    assert set(multipart(rec.last)) == {"audio", "expected_ipa"}
+
+
+def test_read_and_g2p_validation(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client()
+    with pytest.raises(ValueError):
+        lv.read(audio=AUDIO, passage="  ")
+    with pytest.raises(ValueError):
+        lv.read(audio=AUDIO, passage="Sam", misread_threshold=0)
+    with pytest.raises(ValueError):
+        lv.g2p("")
+    assert rec.requests == []
+
+
+# --- errors -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "status, code, cls",
+    [
+        (400, "bad_audio", APIError),
+        (401, "invalid_api_key", AuthenticationError),
+        (402, "insufficient_minutes", InsufficientMinutesError),
+        (403, "endpoint_not_in_plan", PermissionDeniedError),
+        (413, "audio_too_long", APIError),
+        (422, "bad_request", APIError),
+        (429, "daily_passage_limit", RateLimitError),
+        (500, "internal_error", APIError),
+    ],
+)
+def test_error_mapping(make_client: MakeClient, status: int, code: str, cls: Type[APIError]) -> None:
+    lv, rec, sleeps = make_client(respond(status, error_body(code, "Something went wrong.")))
+    with pytest.raises(cls) as info:
+        lv.phonemes(AUDIO)
+    err = info.value
+    assert type(err) is cls
+    assert err.status == status
+    assert err.code == code
+    assert err.message == "Something went wrong."
+    assert isinstance(err.body, dict)
+    assert len(rec.requests) == 1  # none of these are retried
+    assert sleeps.calls == []
+
+
+def test_402_carries_buy_url_docs_url_and_usage(make_client: MakeClient) -> None:
+    body = error_body(
+        "insufficient_minutes",
+        "This clip needs 3 s.",
+        docs_url="https://littlevoicelabs.com/developers#errors",
+        buy_url="https://littlevoicelabs.com/buy",
+    )
+    body["usage"] = {**USAGE, "minutes_remaining": 0.0}
+    lv, rec, _ = make_client(respond(402, body))
+    with pytest.raises(InsufficientMinutesError) as info:
+        lv.score(audio=AUDIO, text="ship")
+    err = info.value
+    assert err.buy_url == "https://littlevoicelabs.com/buy"
+    assert err.docs_url == "https://littlevoicelabs.com/developers#errors"
+    assert err.usage is not None and err.usage.minutes_remaining == 0.0
+    assert len(rec.requests) == 1
+
+
+def test_retry_after_on_error(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(429, error_body("daily_passage_limit"), headers={"Retry-After": "3600"}))
+    with pytest.raises(RateLimitError) as info:
+        lv.read(audio=AUDIO, passage="Sam")
+    assert info.value.retry_after == 3600
+    assert info.value.code == "daily_passage_limit"
+
+
+def test_non_json_error_body(make_client: MakeClient) -> None:
+    html = "<html><body>" + "Bad Gateway " * 50 + "</body></html>"
+    lv, rec, _ = make_client(respond(502, text=html), max_retries=0)
+    with pytest.raises(APIError) as info:
+        lv.phonemes(AUDIO)
+    err = info.value
+    assert err.status == 502
+    assert err.code == "http_error"
+    assert err.message.startswith("HTTP 502")
+    assert html[:200] in err.message
+    assert len(err.message) <= len("HTTP 502: ") + 200
+    assert err.body == html
+    assert len(rec.requests) == 1
+
+
+def test_json_error_without_error_object(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(404, {"detail": "Not Found"}))
+    with pytest.raises(APIError) as info:
+        lv.g2p("x")
+    assert info.value.code == "http_error"
+    assert info.value.message.startswith("HTTP 404")
+
+
+def test_connection_error_is_retried_then_raised(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(
+        httpx.ConnectError("refused"), httpx.ConnectError("refused"), httpx.ConnectError("refused")
+    )
+    with pytest.raises(APIConnectionError) as info:
+        lv.phonemes(AUDIO)
+    assert not isinstance(info.value, APITimeoutError)
+    assert len(rec.requests) == 3
+    assert len(sleeps.calls) == 2
+
+
+def test_timeout_maps_to_api_timeout_error(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(httpx.ReadTimeout("slow"), max_retries=0)
+    with pytest.raises(APITimeoutError):
+        lv.phonemes(AUDIO)
+    assert len(rec.requests) == 1
+
+
+# --- retries ----------------------------------------------------------------------------------
+
+
+def test_retry_on_429_rate_limited_honours_retry_after(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(
+        respond(429, error_body("rate_limited"), headers={"Retry-After": "7"}),
+        respond(body=SCORE_BODY),
+    )
+    result = lv.score(audio=AUDIO, text="ship")
+    assert result.words[0].word == "ship"
+    assert sleeps.calls == [7]
+    assert len(rec.requests) == 2
+    # the same audio bytes went up both times
+    assert multipart(rec.requests[0])["audio"] == multipart(rec.requests[1])["audio"]
+
+
+def test_retry_on_429_too_many_concurrent(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(
+        respond(429, error_body("too_many_concurrent"), headers={"Retry-After": "1"}),
+        respond(body={}),
+    )
+    lv.transcribe(AUDIO)
+    assert sleeps.calls == [1]
+
+
+def test_retry_after_is_capped_at_60(make_client: MakeClient) -> None:
+    lv, _, sleeps = make_client(
+        respond(429, error_body("rate_limited"), headers={"Retry-After": "600"}), respond(body={})
+    )
+    lv.phonemes(AUDIO)
+    assert sleeps.calls == [60]
+
+
+def test_retry_on_503_with_backoff(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(
+        respond(503, error_body("model_not_loaded")),
+        respond(503, error_body("model_not_loaded")),
+        respond(body=SCORE_BODY),
+    )
+    lv.score(audio=AUDIO, text="ship")
+    assert len(rec.requests) == 3
+    assert 0.375 <= sleeps.calls[0] <= 0.625  # 0.5 * [0.75, 1.25]
+    assert 0.75 <= sleeps.calls[1] <= 1.25  # 1.0 * [0.75, 1.25]
+
+
+@pytest.mark.parametrize("status", [408, 502, 504])
+def test_retry_on_other_transient_statuses(make_client: MakeClient, status: int) -> None:
+    lv, rec, _ = make_client(respond(status, text="busy"), respond(body={}))
+    lv.phonemes(AUDIO)
+    assert len(rec.requests) == 2
+
+
+def test_retries_exhausted_raises_last_error(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(*[respond(503, error_body("model_not_loaded")) for _ in range(3)])
+    with pytest.raises(APIError) as info:
+        lv.phonemes(AUDIO)
+    assert info.value.status == 503
+    assert len(rec.requests) == 3
+    assert len(sleeps.calls) == 2
+
+
+def test_max_retries_zero(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(respond(503, error_body("model_not_loaded")), max_retries=0)
+    with pytest.raises(APIError):
+        lv.phonemes(AUDIO)
+    assert len(rec.requests) == 1 and sleeps.calls == []
+
+
+def test_no_retry_on_402(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(respond(402, error_body("insufficient_minutes", buy_url="https://x/buy")))
+    with pytest.raises(InsufficientMinutesError):
+        lv.read(audio=AUDIO, passage="Sam")
+    assert len(rec.requests) == 1 and sleeps.calls == []
+
+
+def test_no_retry_on_429_daily_passage_limit(make_client: MakeClient) -> None:
+    lv, rec, sleeps = make_client(respond(429, error_body("daily_passage_limit"), headers={"Retry-After": "5"}))
+    with pytest.raises(RateLimitError):
+        lv.read(audio=AUDIO, passage="Sam")
+    assert len(rec.requests) == 1 and sleeps.calls == []
+
+
+# --- health -----------------------------------------------------------------------------------
+
+
+def test_health_ok(make_client: MakeClient) -> None:
+    body = {
+        "status": "ok",
+        "threads": 4,
+        **META,
+        "word_service": "configured",
+        "word_model": {"id": "openai/whisper", "revision": "r1"},
+    }
+    lv, rec, _ = make_client(respond(body=body))
+    h = lv.health()
+    assert str(rec.last.url) == "https://api.test/healthz"
+    assert h.status == "ok" and h.threads == 4 and h.word_service == "configured"
+    assert h.word_model is not None and h.word_model.id == "openai/whisper"
+    assert h.model.id == META["model"]["id"]  # type: ignore[index]
+
+
+def test_health_returns_on_503_without_retrying(make_client: MakeClient) -> None:
+    body = {"status": "loading", "detail": None, "word_service": "down", **META}
+    lv, rec, sleeps = make_client(respond(503, body))
+    h = lv.health()
+    assert h.status == "loading"
+    assert h.detail is None and h.threads is None
+    assert len(rec.requests) == 1 and sleeps.calls == []
+
+
+def test_health_503_error_status(make_client: MakeClient) -> None:
+    body = {"status": "error", "detail": "model files missing", "word_service": "down", **META}
+    lv, _, _ = make_client(respond(503, body))
+    h = lv.health()
+    assert h.status == "error" and h.detail == "model files missing"
+
+
+def test_health_non_json_503_raises_after_retries(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(*[respond(503, text="Service Unavailable") for _ in range(3)])
+    with pytest.raises(APIError):
+        lv.health()
+    assert len(rec.requests) == 3
+
+
+# --- result parsing ---------------------------------------------------------------------------
+
+
+def test_score_result_parsed(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(body=SCORE_BODY))
+    r = lv.score(audio=AUDIO, text="ship", mode="gop")
+    assert r.mode == "gop" and r.gop_threshold == 50.0 and r.mean_score == 81
+    assert r.counts.substitutions == 1
+    w = r.words[0]
+    assert w.correct is True and w.match_correct is False and w.score == 81
+    assert w.sounded_like == {"ʃ": "s"}
+    assert w.phone_scores is not None and w.phone_scores[0].phone == "ʃ" and w.phone_scores[0].score == 42
+    assert w.errors[0].type == "substitution" and w.errors[0].heard == "s"
+    assert r.alignment[1].start is None
+    assert r.usage is not None and r.usage.minutes_remaining == 87.5 and not r.usage.minutes_unlimited
+    assert r.raw == SCORE_BODY
+
+
+def test_unknown_response_is_not_a_json_object(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(text="not json"))
+    with pytest.raises(APIError) as info:
+        lv.phonemes(AUDIO)
+    assert info.value.code == "invalid_response"

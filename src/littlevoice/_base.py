@@ -1,0 +1,320 @@
+"""Request building, error mapping and retry policy shared by the sync and async clients."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import random
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import IO, Any, Dict, List, Mapping, Optional, Tuple, Union
+
+import httpx
+
+from ._version import __version__
+from .errors import (
+    APIConnectionError,
+    APIError,
+    APITimeoutError,
+    AuthenticationError,
+    InsufficientMinutesError,
+    LittleVoiceError,
+    PermissionDeniedError,
+    RateLimitError,
+)
+from .models import Usage
+
+DEFAULT_BASE_URL = "https://api.littlevoicelabs.com"
+DEFAULT_TIMEOUT = 300.0
+DEFAULT_MAX_RETRIES = 2
+USER_AGENT = f"littlevoice-python/{__version__}"
+
+MAX_RETRY_AFTER = 60.0
+RETRY_STATUSES = frozenset({408, 502, 503, 504})
+RETRY_429_CODES = frozenset({"rate_limited", "too_many_concurrent"})
+
+AudioInput = Union[bytes, bytearray, memoryview, "os.PathLike[str]", str, IO[bytes]]
+"""Audio: raw bytes, a binary file-like object (anything with ``read()`` returning bytes), or a
+path to a file. WAV, FLAC, MP3, M4A, OGG or WebM; the server detects the format."""
+
+FormValue = Union[str, int, float]
+
+
+@dataclass
+class Config:
+    api_key: Optional[str]
+    base_url: str
+    timeout: float
+    max_retries: int
+
+
+def make_config(
+    api_key: Optional[str], base_url: Optional[str], timeout: Optional[float], max_retries: Optional[int]
+) -> Config:
+    key = api_key if api_key is not None else os.environ.get("LITTLEVOICE_API_KEY")
+    url = base_url or os.environ.get("LITTLEVOICE_BASE_URL") or DEFAULT_BASE_URL
+    t = DEFAULT_TIMEOUT if timeout is None else float(timeout)
+    if t <= 0:
+        raise ValueError("timeout must be greater than 0")
+    n = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        raise ValueError("max_retries must be an integer >= 0")
+    return Config(api_key=key or None, base_url=url.rstrip("/"), timeout=t, max_retries=n)
+
+
+def default_headers(config: Config) -> Dict[str, str]:
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    if config.api_key:
+        headers["Authorization"] = f"Bearer {config.api_key}"
+    return headers
+
+
+# --- request building -------------------------------------------------------------------------
+
+
+@dataclass
+class Audio:
+    data: bytes
+    filename: str
+
+
+def read_audio(audio: Any) -> Audio:
+    """Buffer the audio once so every retry sends the same bytes."""
+    if isinstance(audio, (bytes, bytearray, memoryview)):
+        return Audio(bytes(audio), "audio")
+    if isinstance(audio, (str, os.PathLike)):
+        path = os.fspath(audio)
+        if isinstance(path, bytes):
+            path = path.decode()
+        with open(path, "rb") as f:
+            return Audio(f.read(), os.path.basename(path) or "audio")
+    read = getattr(audio, "read", None)
+    if callable(read):
+        data = read()
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            raise TypeError("audio file objects must be opened in binary mode ('rb')")
+        return Audio(bytes(data), "audio")
+    raise TypeError("audio must be bytes, a binary file-like object, or a path (str or os.PathLike)")
+
+
+def format_number(value: Union[int, float]) -> str:
+    """Plain decimal: 50 -> "50", 50.0 -> "50", 0.5 -> "0.5", 1e-7 -> "0.0000001"."""
+    if isinstance(value, bool):
+        raise TypeError("expected a number, got bool")
+    if isinstance(value, int):
+        return str(value)
+    if not math.isfinite(value):
+        raise ValueError("number must be finite")
+    if float(value).is_integer():
+        return str(int(value))
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def check_number(name: str, value: Any) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{name} must be a number")
+
+
+@dataclass
+class RequestSpec:
+    method: str
+    path: str
+    params: Optional[Dict[str, str]] = None
+    fields: Optional[Dict[str, str]] = None
+    audio: Optional[Audio] = None
+
+
+def build_request(client: Union[httpx.Client, httpx.AsyncClient], config: Config, spec: RequestSpec) -> httpx.Request:
+    files: Optional[List[Tuple[str, Tuple[str, bytes, str]]]] = None
+    if spec.audio is not None:
+        files = [("audio", (spec.audio.filename, spec.audio.data, "application/octet-stream"))]
+    return client.build_request(
+        spec.method,
+        config.base_url + spec.path,
+        params=spec.params,
+        data=spec.fields or None,
+        files=files,
+        headers=default_headers(config),
+        timeout=config.timeout,
+    )
+
+
+def phonemes_spec(audio: Any) -> RequestSpec:
+    return RequestSpec("POST", "/v1/phonemes", audio=read_audio(audio))
+
+
+def transcribe_spec(audio: Any) -> RequestSpec:
+    return RequestSpec("POST", "/v1/transcribe", audio=read_audio(audio))
+
+
+def score_spec(
+    audio: Any,
+    text: Optional[str],
+    expected_ipa: Optional[str],
+    tolerance: Optional[int],
+    mode: Optional[str],
+    gop_threshold: Optional[float],
+) -> RequestSpec:
+    if not text and not expected_ipa:
+        raise ValueError("score needs text or expected_ipa")
+    fields: Dict[str, str] = {}
+    if text is not None:
+        fields["text"] = _check_str("text", text)
+    if expected_ipa is not None:
+        fields["expected_ipa"] = _check_str("expected_ipa", expected_ipa)
+    if tolerance is not None:
+        if isinstance(tolerance, bool) or not isinstance(tolerance, int):
+            raise TypeError("tolerance must be an int")
+        if tolerance < 0:
+            raise ValueError("tolerance must be 0 or more")
+        fields["tolerance"] = str(tolerance)
+    if mode is not None:
+        fields["mode"] = _check_str("mode", mode)
+    if gop_threshold is not None:
+        check_number("gop_threshold", gop_threshold)
+        if not 0 < gop_threshold <= 100:
+            raise ValueError("gop_threshold must be greater than 0 and at most 100")
+        fields["gop_threshold"] = format_number(gop_threshold)
+    return RequestSpec("POST", "/v1/score", fields=fields, audio=read_audio(audio))
+
+
+def read_spec(audio: Any, passage: str, misread_threshold: Optional[float]) -> RequestSpec:
+    if not isinstance(passage, str):
+        raise TypeError("passage must be a str")
+    if not passage.strip():
+        raise ValueError("passage must not be empty")
+    fields = {"passage": passage}
+    if misread_threshold is not None:
+        check_number("misread_threshold", misread_threshold)
+        if not 0 < misread_threshold <= 100:
+            raise ValueError("misread_threshold must be greater than 0 and at most 100")
+        fields["misread_threshold"] = format_number(misread_threshold)
+    return RequestSpec("POST", "/v1/read", fields=fields, audio=read_audio(audio))
+
+
+def g2p_spec(text: str) -> RequestSpec:
+    if not isinstance(text, str):
+        raise TypeError("text must be a str")
+    if not text.strip():
+        raise ValueError("text must not be empty")
+    return RequestSpec("GET", "/v1/g2p", params={"text": text})
+
+
+def health_spec() -> RequestSpec:
+    return RequestSpec("GET", "/healthz")
+
+
+def _check_str(name: str, value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a str")
+    return value
+
+
+# --- responses and errors ---------------------------------------------------------------------
+
+
+def parse_json(response: httpx.Response) -> Any:
+    try:
+        return json.loads(response.content)
+    except ValueError:
+        return None
+
+
+def parse_retry_after(response: httpx.Response) -> Optional[float]:
+    value = response.headers.get("retry-after")
+    if value is None:
+        return None
+    try:
+        seconds = float(value.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
+
+
+_ERROR_CLASSES = {
+    401: AuthenticationError,
+    402: InsufficientMinutesError,
+    403: PermissionDeniedError,
+    429: RateLimitError,
+}
+
+
+def make_api_error(response: httpx.Response) -> APIError:
+    status = response.status_code
+    data = parse_json(response)
+    err = data.get("error") if isinstance(data, dict) else None
+    retry_after = parse_retry_after(response)
+    cls = _ERROR_CLASSES.get(status, APIError)
+    if isinstance(err, dict):
+        assert isinstance(data, dict)
+        usage = data.get("usage")
+        message = err.get("message")
+        return cls(
+            message if isinstance(message, str) else f"HTTP {status}",
+            status=status,
+            code=str(err.get("code") or "http_error"),
+            docs_url=_opt_str(err.get("docs_url")),
+            buy_url=_opt_str(err.get("buy_url")),
+            retry_after=retry_after,
+            usage=Usage.from_dict(usage) if isinstance(usage, dict) else None,
+            body=data,
+        )
+    text = response.text
+    message = f"HTTP {status}"
+    if text.strip():
+        message += f": {text.strip()[:200]}"
+    return cls(message, status=status, code="http_error", retry_after=retry_after, body=text)
+
+
+def _opt_str(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) else None
+
+
+def json_body(response: httpx.Response) -> Mapping[str, Any]:
+    data = parse_json(response)
+    if not isinstance(data, dict):
+        raise APIError(
+            f"Expected a JSON object from the API (HTTP {response.status_code}).",
+            status=response.status_code,
+            code="invalid_response",
+            body=response.text,
+        )
+    return data
+
+
+def is_health_body(response: httpx.Response) -> bool:
+    """/healthz answers 503 with a normal health body while the model loads or failed to load."""
+    if response.status_code != 503:
+        return False
+    data = parse_json(response)
+    return isinstance(data, dict) and isinstance(data.get("status"), str) and "error" not in data
+
+
+# --- retries ----------------------------------------------------------------------------------
+
+
+def should_retry(error: LittleVoiceError) -> bool:
+    if isinstance(error, APIConnectionError):
+        return True
+    if isinstance(error, APIError):
+        if error.status in RETRY_STATUSES:
+            return True
+        if error.status == 429 and error.code in RETRY_429_CODES:
+            return True
+    return False
+
+
+def retry_delay(attempt: int, error: LittleVoiceError) -> float:
+    if isinstance(error, APIError) and error.retry_after is not None:
+        return min(error.retry_after, MAX_RETRY_AFTER)
+    return min(0.5 * (2**attempt), 8.0) * random.uniform(0.75, 1.25)
+
+
+def map_transport_error(exc: httpx.TransportError) -> APIConnectionError:
+    if isinstance(exc, httpx.TimeoutException):
+        return APITimeoutError(f"Request timed out: {exc}" if str(exc) else "Request timed out.")
+    return APIConnectionError(f"Connection error: {exc}" if str(exc) else "Connection error.")
