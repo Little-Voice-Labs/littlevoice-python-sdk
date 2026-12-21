@@ -110,10 +110,12 @@ def multipart(request: httpx.Request) -> Dict[str, Tuple[Optional[str], bytes, O
     raw = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content
     msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(raw)
     out: Dict[str, Tuple[Optional[str], bytes, Optional[str]]] = {}
-    for part in msg.iter_parts():  # type: ignore[attr-defined]
+    for part in msg.iter_parts():
         name = part.get_param("name", header="content-disposition")
+        payload = part.get_payload(decode=True)
+        assert isinstance(name, str) and isinstance(payload, bytes)
         ctype = part.get("content-type")
-        out[name] = (part.get_filename(), part.get_payload(decode=True), str(ctype) if ctype else None)
+        out[name] = (part.get_filename(), payload, str(ctype) if ctype else None)
     return out
 
 
