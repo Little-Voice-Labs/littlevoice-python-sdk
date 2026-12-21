@@ -72,6 +72,26 @@ def test_api_key_accessor(monkeypatch: pytest.MonkeyPatch) -> None:
         assert lv.api_key == "lv_test_explicit"
 
 
+def test_api_key_is_trimmed_and_blank_means_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    with LittleVoice(api_key="  lv_test_abc \n") as lv:
+        assert lv.api_key == "lv_test_abc"
+    monkeypatch.setenv("LITTLEVOICE_API_KEY", " lv_env\n")
+    with LittleVoice() as lv:
+        assert lv.api_key == "lv_env"
+    # an explicit blank key means no key, even with LITTLEVOICE_API_KEY set
+    with LittleVoice(api_key="   ") as lv:
+        assert lv.api_key is None
+    monkeypatch.setenv("LITTLEVOICE_API_KEY", "  ")
+    with LittleVoice() as lv:
+        assert lv.api_key is None
+
+
+def test_trimmed_key_is_what_is_sent(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={"status": "ok", **META}), api_key=" lv_test_abc\n")
+    lv.health()
+    assert rec.last.headers["authorization"] == "Bearer lv_test_abc"
+
+
 def test_default_base_url() -> None:
     with LittleVoice() as lv:
         assert lv.base_url == "https://api.littlevoicelabs.com"

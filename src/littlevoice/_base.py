@@ -53,7 +53,10 @@ class Config:
 def make_config(
     api_key: Optional[str], base_url: Optional[str], timeout: Optional[float], max_retries: Optional[int]
 ) -> Config:
+    # An explicit key (even "") wins over the environment; surrounding whitespace is trimmed, and
+    # a blank key means no key (as in the Java SDK).
     key = api_key if api_key is not None else os.environ.get("LITTLEVOICE_API_KEY")
+    key = key.strip() if key else None
     url = base_url or os.environ.get("LITTLEVOICE_BASE_URL") or DEFAULT_BASE_URL
     t = DEFAULT_TIMEOUT if timeout is None else float(timeout)
     if t <= 0:
