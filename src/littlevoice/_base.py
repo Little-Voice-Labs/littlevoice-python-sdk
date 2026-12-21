@@ -14,6 +14,7 @@ from typing import IO, Any, Dict, List, Mapping, Optional, Tuple, Union
 import httpx
 
 from ._version import __version__
+from .constants import ErrorCodes
 from .errors import (
     APIConnectionError,
     APIError,
@@ -33,7 +34,7 @@ USER_AGENT = f"littlevoice-python/{__version__}"
 
 MAX_RETRY_AFTER = 60.0
 RETRY_STATUSES = frozenset({408, 502, 503, 504})
-RETRY_429_CODES = frozenset({"rate_limited", "too_many_concurrent"})
+RETRY_429_CODES = frozenset({ErrorCodes.RATE_LIMITED, ErrorCodes.TOO_MANY_CONCURRENT})
 
 AudioInput = Union[bytes, bytearray, memoryview, "os.PathLike[str]", str, IO[bytes]]
 """Audio: raw bytes, a binary file-like object (anything with ``read()`` returning bytes), or a
@@ -278,7 +279,7 @@ def make_api_error(response: httpx.Response) -> APIError:
         return cls(
             message if isinstance(message, str) else f"HTTP {status}",
             status=status,
-            code=str(err.get("code") or "http_error"),
+            code=str(err.get("code") or ErrorCodes.HTTP_ERROR),
             docs_url=_opt_str(err.get("docs_url")),
             buy_url=_opt_str(err.get("buy_url")),
             retry_after=retry_after,
@@ -289,7 +290,7 @@ def make_api_error(response: httpx.Response) -> APIError:
     message = f"HTTP {status}"
     if text.strip():
         message += f": {text.strip()[:200]}"
-    return cls(message, status=status, code="http_error", retry_after=retry_after, body=text)
+    return cls(message, status=status, code=ErrorCodes.HTTP_ERROR, retry_after=retry_after, body=text)
 
 
 def _opt_str(value: Any) -> Optional[str]:
@@ -302,7 +303,7 @@ def json_body(response: httpx.Response) -> Mapping[str, Any]:
         raise APIError(
             f"Expected a JSON object from the API (HTTP {response.status_code}).",
             status=response.status_code,
-            code="invalid_response",
+            code=ErrorCodes.INVALID_RESPONSE,
             body=response.text,
         )
     return data

@@ -11,6 +11,17 @@ Scores support a teacher's judgment; they are not a diagnosis or placement decis
 
 from ._base import AudioInput
 from ._client import AsyncLittleVoice, LittleVoice
+from .constants import (
+    AlignmentOpTypes,
+    ErrorCodes,
+    HealthStatuses,
+    InsertionTypes,
+    PhoneErrorTypes,
+    ReadFlags,
+    ReadWordResults,
+    ScoreModes,
+    WordServiceStatuses,
+)
 from ._version import __version__
 from .errors import (
     APIConnectionError,
@@ -78,4 +89,13 @@ __all__ = [
     "Symbol",
     "TranscribeResult",
     "Usage",
+    "AlignmentOpTypes",
+    "ErrorCodes",
+    "HealthStatuses",
+    "InsertionTypes",
+    "PhoneErrorTypes",
+    "ReadFlags",
+    "ReadWordResults",
+    "ScoreModes",
+    "WordServiceStatuses",
 ]

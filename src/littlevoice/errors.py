@@ -57,8 +57,8 @@ class APIError(LittleVoiceError):
 
     Attributes:
         status: HTTP status code.
-        code: machine-readable error code, e.g. ``"bad_audio"`` or ``"rate_limited"``
-            (``"http_error"`` when the body had no ``error`` object).
+        code: machine-readable error code, e.g. ``"no_speech"`` or ``"rate_limited"``
+            (``"http_error"`` when the body had no ``error`` object). See :class:`ErrorCodes`.
         message: human-readable message.
         docs_url: link to the docs for this error, when the server gave one.
         buy_url: where to buy more minutes (402), when the server gave one.

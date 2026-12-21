@@ -134,7 +134,8 @@ class LittleVoice:
         Args:
             tolerance: sound errors allowed per word before it is marked wrong (>= 0; server
                 default 0).
-            mode: ``"match"`` (server default) or ``"gop"`` (adds a 0-100 score per word and sound).
+            mode: ``ScoreModes.MATCH`` (server default) or ``ScoreModes.GOP`` (adds a 0-100 score
+                per word and sound).
             gop_threshold: gop mode: a word scoring at least this is correct (0 < x <= 100).
         filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
                 path's or file object's own name, else "audio"). Don't put student names in it.

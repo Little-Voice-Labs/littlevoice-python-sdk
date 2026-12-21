@@ -136,20 +136,51 @@ LittleVoiceError                 base of everything the SDK raises
   retried; send the user to `err.buy_url`.
 
 ```python
-from littlevoice import InsufficientMinutesError, RateLimitError
+from littlevoice import ErrorCodes, InsufficientMinutesError, RateLimitError
 
 try:
     result = lv.read(audio="reading.m4a", passage=passage)
 except InsufficientMinutesError as err:
     print("Out of minutes. Buy more:", err.buy_url)
 except RateLimitError as err:
-    print(err.code, "- try again in", err.retry_after, "s")
+    if err.code == ErrorCodes.DAILY_PASSAGE_LIMIT:
+        print("Daily passage limit reached; try again tomorrow.")
+    else:
+        print(err.code, "- try again in", err.retry_after, "s")
 ```
 
 The SDK retries (up to `max_retries`) connection errors, timeouts, HTTP 408, 502, 503 and 504,
 and 429 `rate_limited` / `too_many_concurrent`. It waits for `Retry-After` when the server sends
 one (at most 60 s), otherwise `min(0.5 × 2^attempt, 8)` seconds with ±25% jitter. Other 4xx
 errors and 500 are not retried. Failed calls are never billed, so retries are safe.
+
+## Named values
+
+Fields with a fixed set of values are plain strings, so a value a newer server adds never breaks
+parsing. Compare them with these constants (and treat anything else as unknown). Each constant
+*is* its string: `ReadWordResults.CORRECT == "correct"`.
+
+| Class | Values of |
+|---|---|
+| `ScoreModes` | `score(mode=...)` and `ScoreResult.mode`: `MATCH`, `GOP` |
+| `ReadWordResults` | `ReadWord.result`: `CORRECT`, `SUBSTITUTION`, `OMISSION`, `SELF_CORRECTION`, `NOT_REACHED`, `POSSIBLE_MISREAD` |
+| `InsertionTypes` | `Insertion.type`: `INSERTION`, `REPETITION` |
+| `ReadFlags` | `ReadResult.flags`, e.g. `NOISY_AUDIO`, `POSSIBLE_MISREAD`, `NO_TIMING` |
+| `PhoneErrorTypes` | `PhoneError.type`: `SUBSTITUTION`, `DELETION`, `INSERTION` |
+| `AlignmentOpTypes` | `AlignmentOp.type`: `MATCH` plus the three above |
+| `HealthStatuses`, `WordServiceStatuses` | `Health.status` and `Health.word_service` |
+| `ErrorCodes` | `APIError.code`, e.g. `NO_SPEECH`, `AUDIO_TOO_LONG`, `WORD_SERVICE_UNAVAILABLE` |
+
+```python
+from littlevoice import ReadFlags, ReadWordResults
+
+reading = lv.read(audio="reading.m4a", passage=passage)
+for word in reading.words:
+    if word.result == ReadWordResults.OMISSION:
+        print(word.word, "was skipped")
+if ReadFlags.NOISY_AUDIO in reading.flags:
+    print("The recording was noisy: check the result by ear.")
+```
 
 ## Local server
 

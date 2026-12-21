@@ -192,8 +192,8 @@ def _usage(d: Json) -> Optional[Usage]:
 
 @dataclass(frozen=True)
 class Health:
-    """``status`` is ``"ok"``, ``"loading"`` or ``"error"``; ``word_service`` is ``"up"``,
-    ``"down"`` or ``"configured"``."""
+    """``status`` is ``"ok"``, ``"loading"`` or ``"error"`` (:class:`HealthStatuses`);
+    ``word_service`` is ``"up"``, ``"down"`` or ``"configured"`` (:class:`WordServiceStatuses`)."""
 
     status: str
     model: ModelInfo
@@ -266,7 +266,7 @@ class PhonemesResult:
 
 @dataclass(frozen=True)
 class PhoneError:
-    """``type`` is ``"substitution"``, ``"deletion"`` or ``"insertion"``."""
+    """``type`` is ``"substitution"``, ``"deletion"`` or ``"insertion"`` (:class:`PhoneErrorTypes`)."""
 
     type: str
     position: int
@@ -329,7 +329,8 @@ class ScoredWord:
 
 @dataclass(frozen=True)
 class AlignmentOp:
-    """``type`` is ``"match"``, ``"substitution"``, ``"deletion"`` or ``"insertion"``."""
+    """``type`` is ``"match"``, ``"substitution"``, ``"deletion"`` or ``"insertion"``
+    (:class:`AlignmentOpTypes`)."""
 
     type: str
     word: int
@@ -371,7 +372,8 @@ class PhoneCounts:
 
 @dataclass(frozen=True)
 class ScoreResult:
-    """``mode`` is ``"match"`` or ``"gop"``; ``gop_threshold`` and ``mean_score`` are gop only."""
+    """``mode`` is ``"match"`` or ``"gop"`` (:class:`ScoreModes`); ``gop_threshold`` and
+    ``mean_score`` are gop only."""
 
     model: ModelInfo
     littlevoice_version: str
@@ -471,7 +473,7 @@ class ReadModels:
 @dataclass(frozen=True)
 class ReadWord:
     """``result`` is ``"correct"``, ``"substitution"``, ``"omission"``, ``"self_correction"``,
-    ``"not_reached"`` or ``"possible_misread"``."""
+    ``"not_reached"`` or ``"possible_misread"`` (:class:`ReadWordResults`)."""
 
     index: int
     word: str
@@ -507,7 +509,7 @@ class ReadWord:
 @dataclass(frozen=True)
 class Insertion:
     """Words said that are not in the passage. ``after_index`` is -1 before the first word;
-    ``type`` is ``"insertion"`` or ``"repetition"``."""
+    ``type`` is ``"insertion"`` or ``"repetition"`` (:class:`InsertionTypes`)."""
 
     after_index: int
     said: str
@@ -528,6 +530,8 @@ class Insertion:
 
 @dataclass(frozen=True)
 class ReadResult:
+    """A passage reading. ``flags`` holds reasons the result needs care (:class:`ReadFlags`)."""
+
     models: ReadModels
     littlevoice_version: str
     passage_words: int
