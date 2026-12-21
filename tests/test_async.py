@@ -56,8 +56,7 @@ async def test_async_explain_fields_and_result(make_async_client: MakeAsyncClien
         assert str(rec.last.url) == "https://api.test/v1/explain"
         assert multipart_all(rec.last) == [
             ("prompt", b"How did you solve 23 + 18?"),
-            ("key_terms", b"tens"),
-            ("key_terms", b"regroup"),
+            ("key_terms", b'["tens", "regroup"]'),
             ("pause_threshold_ms", b"500"),
             ("count_like_as_filler", b"false"),
             ("audio", AUDIO),

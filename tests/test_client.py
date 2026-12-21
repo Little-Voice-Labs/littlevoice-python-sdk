@@ -215,7 +215,7 @@ def test_read_fields(make_client: MakeClient) -> None:
     assert multipart(rec.last)["misread_threshold"][1] == b"35"
 
 
-def test_explain_sends_all_fields_with_repeated_key_terms(make_client: MakeClient) -> None:
+def test_explain_sends_all_fields_with_key_terms_as_json(make_client: MakeClient) -> None:
     lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
     lv.explain(
         AUDIO,
@@ -232,15 +232,13 @@ def test_explain_sends_all_fields_with_repeated_key_terms(make_client: MakeClien
         [
             ("audio", AUDIO),
             ("prompt", b"How did you solve 23 + 18?"),
-            ("key_terms", b"tens"),
-            ("key_terms", b"regroup"),
-            ("key_terms", b"because"),
+            ("key_terms", b'["tens", "regroup", "because"]'),
             ("pause_threshold_ms", b"900"),
             ("count_like_as_filler", b"true"),
         ]
     )
-    # one field per term, in the caller's order
-    assert [v for k, v in multipart_all(req) if k == "key_terms"] == [b"tens", b"regroup", b"because"]
+    # one field holding a JSON list, in the caller's order
+    assert [v for k, v in multipart_all(req) if k == "key_terms"] == [b'["tens", "regroup", "because"]']
     assert multipart(req)["audio"][0] == "e.webm"
 
 
@@ -257,7 +255,7 @@ def test_explain_count_like_as_filler_false_is_sent(make_client: MakeClient) -> 
     lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
     lv.explain(AUDIO, count_like_as_filler=False, key_terms=("tens",))
     parts = multipart_all(rec.last)
-    assert ("count_like_as_filler", b"false") in parts and ("key_terms", b"tens") in parts
+    assert ("count_like_as_filler", b"false") in parts and ("key_terms", b'["tens"]') in parts
 
 
 def test_explain_website_example(make_client: MakeClient, tmp_path: Path) -> None:
@@ -634,3 +632,9 @@ def test_unknown_response_is_not_a_json_object(make_client: MakeClient) -> None:
     with pytest.raises(APIError) as info:
         lv.phonemes(AUDIO)
     assert info.value.code == "invalid_response"
+
+
+def test_explain_keeps_a_comma_inside_a_key_term(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body=EXPLAIN_BODY))
+    lv.explain(AUDIO, key_terms=["tens, ones"])
+    assert [v for k, v in multipart_all(rec.last) if k == "key_terms"] == [b'["tens, ones"]']

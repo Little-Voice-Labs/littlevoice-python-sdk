@@ -234,7 +234,8 @@ def explain_spec(
             raise TypeError("key_terms must be a list of str, not a single string")
         terms = [_check_str("key_terms item", t) for t in key_terms]
         if terms:
-            fields["key_terms"] = terms
+            # One field holding a JSON list: the server never splits it, so a term may contain a comma.
+            fields["key_terms"] = json.dumps(terms, ensure_ascii=False)
     if pause_threshold_ms is not None:
         if isinstance(pause_threshold_ms, bool) or not isinstance(pause_threshold_ms, int):
             raise TypeError("pause_threshold_ms must be an int")

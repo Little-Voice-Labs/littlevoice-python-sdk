@@ -88,7 +88,7 @@ All arguments but `audio` are optional and are sent only when set:
 | Argument | |
 |---|---|
 | `prompt` | The question asked (at most 2000 characters). Echoed back as `explanation.prompt`; never used for transcription. |
-| `key_terms` | Up to 50 words or short phrases (each at most 6 words) to listen for. Sent as one form field per term. |
+| `key_terms` | Up to 50 words or short phrases (each at most 6 words) to listen for. Sent as one form field holding a JSON list, so a term may contain a comma. |
 | `pause_threshold_ms` | Shortest silence counted as a pause, 200-5000 (default 700). |
 | `count_like_as_filler` | Count "like" as a filler (default `False`). |
 
