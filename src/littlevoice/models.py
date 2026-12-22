@@ -163,8 +163,11 @@ def _model(d: Json, key: str = "model") -> ModelInfo:
 class Usage:
     """The ``usage`` block on keyed responses (successes and errors alike).
 
-    ``minutes_remaining`` is ``None`` when the plan is unlimited (Custom); check
-    ``minutes_unlimited``.
+    Every tier is prepaid (Custom included), so ``minutes_remaining`` is always a
+    number. ``minutes_used_period`` is ``"lifetime"`` (Free) or ``"calendar_month"``
+    (Pay as you go and Custom). ``next_expiry`` (YYYY-MM-DD) is set on any tier when
+    some minutes have an expiry date, else ``None``. ``rate_usd_per_minute`` is the
+    rate actually paid for the call and may be a blended value such as 0.04333.
     """
 
     tier: str
@@ -175,18 +178,13 @@ class Usage:
     requests_per_minute_limit: int
     minutes_used: float
     minutes_used_period: str
-    minutes_remaining: Optional[float]
-    minutes_unlimited: bool
+    minutes_remaining: float
     requests_remaining_this_minute: Optional[int] = None
     next_expiry: Optional[str] = None
-    cycle_cost_usd: Optional[float] = None
-    cycle_ends: Optional[str] = None
     raw: Dict[str, Any] = _raw()
 
     @classmethod
     def from_dict(cls, d: Json) -> Usage:
-        remaining = d.get("minutes_remaining")
-        unlimited = isinstance(remaining, str) and remaining.lower() == "unlimited"
         return cls(
             tier=_str(d, "tier"),
             price_plan=_str(d, "price_plan"),
@@ -196,12 +194,9 @@ class Usage:
             requests_per_minute_limit=_int(d, "requests_per_minute_limit"),
             minutes_used=_float(d, "minutes_used"),
             minutes_used_period=_str(d, "minutes_used_period"),
-            minutes_remaining=None if unlimited else _opt_float(d, "minutes_remaining"),
-            minutes_unlimited=unlimited,
+            minutes_remaining=_float(d, "minutes_remaining"),
             requests_remaining_this_minute=_opt_int(d, "requests_remaining_this_minute"),
             next_expiry=_opt_str(d, "next_expiry"),
-            cycle_cost_usd=_opt_float(d, "cycle_cost_usd"),
-            cycle_ends=_opt_str(d, "cycle_ends"),
             raw=dict(d),
         )
 

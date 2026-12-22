@@ -22,28 +22,38 @@ from .conftest import EXPLAIN_BODY, META, SCORE_BODY, USAGE
 def test_usage_minutes_remaining_number() -> None:
     u = Usage.from_dict(USAGE)
     assert u.minutes_remaining == 87.5
-    assert u.minutes_unlimited is False
     assert u.next_expiry == "2027-12-01"
     assert u.requests_remaining_this_minute == 59
-    assert u.cycle_ends is None and u.cycle_cost_usd is None
+    assert not hasattr(u, "cycle_cost_usd") and not hasattr(u, "minutes_unlimited")
 
 
-def test_usage_minutes_remaining_unlimited() -> None:
+def test_usage_custom_tier_is_prepaid() -> None:
     body = {
         **USAGE,
         "tier": "custom",
-        "minutes_remaining": "unlimited",
-        "cycle_cost_usd": 12.34,
-        "cycle_ends": "2027-01-01T00:00:00Z",
+        "price_plan": "custom-acme",
+        "rate_usd_per_minute": 0.04333,
+        "minutes_remaining": 412.5,
+        "next_expiry": "2027-06-01",
         "requests_remaining_this_minute": None,
     }
+    u = Usage.from_dict(body)
+    assert u.minutes_remaining == 412.5
+    assert u.rate_usd_per_minute == 0.04333
+    assert u.minutes_used_period == "calendar_month"
+    assert u.next_expiry == "2027-06-01"
+    assert u.requests_remaining_this_minute is None
+
+
+def test_usage_free_tier_next_expiry_optional() -> None:
+    body = {**USAGE, "tier": "free", "minutes_used_period": "lifetime", "minutes_remaining": 3.25}
     del body["next_expiry"]
     u = Usage.from_dict(body)
-    assert u.minutes_remaining is None
-    assert u.minutes_unlimited is True
-    assert u.cycle_cost_usd == 12.34
-    assert u.cycle_ends == "2027-01-01T00:00:00Z"
-    assert u.requests_remaining_this_minute is None
+    assert u.minutes_remaining == 3.25
+    assert u.minutes_used_period == "lifetime"
+    assert u.next_expiry is None
+    with_expiry = Usage.from_dict({**body, "next_expiry": "2027-02-01"})
+    assert with_expiry.next_expiry == "2027-02-01"
 
 
 def test_unknown_fields_are_ignored() -> None:

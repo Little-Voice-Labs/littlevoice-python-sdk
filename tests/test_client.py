@@ -614,7 +614,7 @@ def test_score_result_parsed(make_client: MakeClient) -> None:
     assert w.phone_scores is not None and w.phone_scores[0].phone == "ʃ" and w.phone_scores[0].score == 42
     assert w.errors[0].type == "substitution" and w.errors[0].heard == "s"
     assert r.alignment[1].start is None
-    assert r.usage is not None and r.usage.minutes_remaining == 87.5 and not r.usage.minutes_unlimited
+    assert r.usage is not None and r.usage.minutes_remaining == 87.5
     assert r.raw == SCORE_BODY
 
 

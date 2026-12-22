@@ -109,8 +109,14 @@ SDKs. Keyed calls carry a `usage` block:
 u = result.usage
 if u is not None:
     print(u.tier, u.this_call_cost_usd, u.minutes_used)
-    print("unlimited" if u.minutes_unlimited else u.minutes_remaining)
+    print(f"{u.minutes_remaining} minutes left")  # always a number: every plan is prepaid
+    if u.next_expiry:                             # any tier, when some minutes expire
+        print("next minutes expire", u.next_expiry)
 ```
+
+`minutes_used_period` is `"lifetime"` on Free and `"calendar_month"` on Pay as you go and
+Custom. `rate_usd_per_minute` is the rate actually paid for the call and can be a blended value
+such as `0.04333`.
 
 ## Async
 

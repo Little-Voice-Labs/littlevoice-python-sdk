@@ -35,8 +35,7 @@ def main() -> int:
         print(f"  {mark}{word.word:<12} score {word.score}  {sounds}")
     if result.usage is not None:
         u = result.usage
-        left = "unlimited" if u.minutes_unlimited else f"{u.minutes_remaining} min"
-        print(f"cost ${u.this_call_cost_usd}  remaining {left}")
+        print(f"cost ${u.this_call_cost_usd}  remaining {u.minutes_remaining} min")
     print("Scores support a teacher's judgment; they are not a diagnosis or placement decision.")
     return 0
 

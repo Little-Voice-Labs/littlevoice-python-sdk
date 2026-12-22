@@ -21,7 +21,7 @@ USAGE: Dict[str, Any] = {
     "requests_per_minute_limit": 60,
     "requests_remaining_this_minute": 59,
     "minutes_used": 12.5,
-    "minutes_used_period": "month",
+    "minutes_used_period": "calendar_month",
     "minutes_remaining": 87.5,
     "next_expiry": "2027-12-01",
 }
