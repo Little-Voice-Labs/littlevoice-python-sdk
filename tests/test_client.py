@@ -567,14 +567,12 @@ def test_health_ok(make_client: MakeClient) -> None:
         "threads": 4,
         **META,
         "word_service": "configured",
-        "word_model": {"id": "openai/whisper", "revision": "r1"},
     }
     lv, rec, _ = make_client(respond(body=body))
     h = lv.health()
     assert str(rec.last.url) == "https://api.test/healthz"
     assert h.status == "ok" and h.threads == 4 and h.word_service == "configured"
-    assert h.word_model is not None and h.word_model.id == "openai/whisper"
-    assert h.model.id == META["model"]["id"]  # type: ignore[index]
+    assert h.littlevoice_version == META["littlevoice_version"]
 
 
 def test_health_returns_on_503_without_retrying(make_client: MakeClient) -> None:

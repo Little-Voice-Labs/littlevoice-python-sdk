@@ -9,8 +9,7 @@ import pytest
 
 from littlevoice import AsyncLittleVoice, LittleVoice
 
-MODEL = {"id": "facebook/wav2vec2-xlsr-53-espeak-cv-ft", "revision": "abc123"}
-META = {"model": MODEL, "littlevoice_version": "0.9.0"}
+META = {"littlevoice_version": "0.9.0"}
 
 USAGE: Dict[str, Any] = {
     "tier": "payg",
@@ -64,10 +63,6 @@ SCORE_BODY: Dict[str, Any] = {
 }
 
 EXPLAIN_BODY: Dict[str, Any] = {
-    "models": {
-        "word": {"id": "openai/whisper-large-v3-turbo", "revision": "w1", "device": "gpu"},
-        "phonetic": {**MODEL, "quantized": "int8"},
-    },
     "littlevoice_version": "0.9.0",
     "transcript": "um I put the the tens together five no six tens and then",
     "words": [

@@ -102,11 +102,10 @@ def test_phonemes_result() -> None:
     r = PhonemesResult.from_dict(body)
     assert r.symbols[0].symbol == "ʃ" and r.symbols[0].end == 0.2
     assert r.usage is None
-    assert r.model.revision == "abc123"
+    assert not hasattr(r, "model")
 
 
 READ_BODY: Dict[str, Any] = {
-    "models": {"word": {"id": "whisper", "revision": "w1"}, "phonetic": META["model"]},
     "littlevoice_version": "0.9.0",
     "passage_words": 5,
     "attempted_words": 4,
@@ -141,7 +140,6 @@ READ_BODY: Dict[str, Any] = {
 def test_read_result() -> None:
     r = ReadResult.from_dict(READ_BODY)
     assert r.words_correct_per_minute == 61.2
-    assert r.models.word is not None and r.models.word.id == "whisper"
     assert [w.result for w in r.words] == ["correct", "substitution", "possible_misread", "self_correction", "not_reached"]
     assert r.words[2].sounded_like == {"ə": "eɪ"} and r.words[2].word_model == "correct"
     assert r.words[1].said_ipa == "h æ d" and r.words[1].expected_ipa == "h æ z"
@@ -160,7 +158,6 @@ def test_read_result_with_null_accuracy() -> None:
 
 def test_transcribe_result_word_model_only() -> None:
     body = {
-        "models": {"word": {"id": "whisper", "revision": "w1"}},
         "littlevoice_version": "0.9.0",
         "text": "Sam has a big dog",
         "chunks": [],
@@ -171,7 +168,7 @@ def test_transcribe_result_word_model_only() -> None:
         "processing_s": 1.1,
     }
     r = TranscribeResult.from_dict(body)
-    assert r.models.phonetic is None and r.text == "Sam has a big dog" and r.gpu_seconds == 1.2
+    assert r.text == "Sam has a big dog" and r.gpu_seconds == 1.2
 
 
 def test_g2p_result() -> None:
@@ -182,13 +179,11 @@ def test_g2p_result() -> None:
 
 def test_health_minimal() -> None:
     h = Health.from_dict({"status": "loading", "word_service": "down", **META})
-    assert h.status == "loading" and h.word_model is None
+    assert h.status == "loading" and h.littlevoice_version == "0.9.0"
 
 
 def test_explain_result() -> None:
     r = ExplainResult.from_dict(EXPLAIN_BODY)
-    assert r.models.word is not None and r.models.word.id == "openai/whisper-large-v3-turbo"
-    assert r.models.phonetic is not None and r.models.phonetic.revision == "abc123"
     assert r.littlevoice_version == "0.9.0"
     assert len(r.words) == 13
     um, tens, and_, then = r.words[0], r.words[5], r.words[11], r.words[12]
@@ -218,7 +213,7 @@ def test_explain_result() -> None:
     assert r.phonetic_on == "gpu" and r.gpu_seconds == 1.4 and r.processing_s == 1.7
     assert r.prompt == "How did you solve 23 + 18?"
     assert r.usage is not None and r.usage.tier == "payg"
-    assert r.raw["a_future_field"] == [1, 2] and r.raw["models"]["phonetic"]["quantized"] == "int8"
+    assert r.raw["a_future_field"] == [1, 2]
 
 
 def test_explain_result_nulls_and_absent_fields() -> None:

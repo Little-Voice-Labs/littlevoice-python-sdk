@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, TypeVar
 
 __all__ = [
-    "ModelInfo",
     "Usage",
     "Health",
     "Symbol",
@@ -28,7 +27,6 @@ __all__ = [
     "ScoreResult",
     "Chunk",
     "AudioQuality",
-    "ReadModels",
     "ReadWord",
     "Insertion",
     "ReadResult",
@@ -145,19 +143,6 @@ def _raw() -> Any:
 # --- shared -----------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class ModelInfo:
-    id: str
-    revision: str
-
-    @classmethod
-    def from_dict(cls, d: Json) -> ModelInfo:
-        return cls(id=_str(d, "id"), revision=_str(d, "revision"))
-
-
-def _model(d: Json, key: str = "model") -> ModelInfo:
-    return ModelInfo.from_dict(_dict(d.get(key)))
-
 
 @dataclass(frozen=True)
 class Usage:
@@ -214,24 +199,20 @@ class Health:
     ``word_service`` is ``"up"``, ``"down"`` or ``"configured"`` (:class:`WordServiceStatuses`)."""
 
     status: str
-    model: ModelInfo
     littlevoice_version: str
     word_service: str
     detail: Optional[str] = None
     threads: Optional[int] = None
-    word_model: Optional[ModelInfo] = None
     raw: Dict[str, Any] = _raw()
 
     @classmethod
     def from_dict(cls, d: Json) -> Health:
         return cls(
             status=_str(d, "status"),
-            model=_model(d),
             littlevoice_version=_str(d, "littlevoice_version"),
             word_service=_str(d, "word_service"),
             detail=_opt_str(d, "detail"),
             threads=_opt_int(d, "threads"),
-            word_model=_opt_obj(d, "word_model", ModelInfo.from_dict),
             raw=dict(d),
         )
 
@@ -252,7 +233,6 @@ class Symbol:
 
 @dataclass(frozen=True)
 class PhonemesResult:
-    model: ModelInfo
     littlevoice_version: str
     heard_ipa: str
     heard_ipa_raw: str
@@ -266,7 +246,6 @@ class PhonemesResult:
     @classmethod
     def from_dict(cls, d: Json) -> PhonemesResult:
         return cls(
-            model=_model(d),
             littlevoice_version=_str(d, "littlevoice_version"),
             heard_ipa=_str(d, "heard_ipa"),
             heard_ipa_raw=_str(d, "heard_ipa_raw"),
@@ -393,7 +372,6 @@ class ScoreResult:
     """``mode`` is ``"match"`` or ``"gop"`` (:class:`ScoreModes`); ``gop_threshold`` and
     ``mean_score`` are gop only."""
 
-    model: ModelInfo
     littlevoice_version: str
     mode: str
     expected_ipa: str
@@ -416,7 +394,6 @@ class ScoreResult:
     @classmethod
     def from_dict(cls, d: Json) -> ScoreResult:
         return cls(
-            model=_model(d),
             littlevoice_version=_str(d, "littlevoice_version"),
             mode=_str(d, "mode", "match"),
             expected_ipa=_str(d, "expected_ipa"),
@@ -472,19 +449,6 @@ class AudioQuality:
             speech_seconds=_float(d, "speech_seconds"),
             noisy=_bool(d, "noisy"),
             snr_db=_opt_float(d, "snr_db"),
-        )
-
-
-@dataclass(frozen=True)
-class ReadModels:
-    word: Optional[ModelInfo] = None
-    phonetic: Optional[ModelInfo] = None
-
-    @classmethod
-    def from_dict(cls, d: Json) -> ReadModels:
-        return cls(
-            word=_opt_obj(d, "word", ModelInfo.from_dict),
-            phonetic=_opt_obj(d, "phonetic", ModelInfo.from_dict),
         )
 
 
@@ -550,7 +514,6 @@ class Insertion:
 class ReadResult:
     """A passage reading. ``flags`` holds reasons the result needs care (:class:`ReadFlags`)."""
 
-    models: ReadModels
     littlevoice_version: str
     passage_words: int
     attempted_words: int
@@ -579,7 +542,6 @@ class ReadResult:
     @classmethod
     def from_dict(cls, d: Json) -> ReadResult:
         return cls(
-            models=ReadModels.from_dict(_dict(d.get("models"))),
             littlevoice_version=_str(d, "littlevoice_version"),
             passage_words=_int(d, "passage_words"),
             attempted_words=_int(d, "attempted_words"),
@@ -609,7 +571,6 @@ class ReadResult:
 
 @dataclass(frozen=True)
 class TranscribeResult:
-    models: ReadModels
     littlevoice_version: str
     text: str
     chunks: List[Chunk]
@@ -624,7 +585,6 @@ class TranscribeResult:
     @classmethod
     def from_dict(cls, d: Json) -> TranscribeResult:
         return cls(
-            models=ReadModels.from_dict(_dict(d.get("models"))),
             littlevoice_version=_str(d, "littlevoice_version"),
             text=_str(d, "text"),
             chunks=_list(d, "chunks", Chunk.from_dict),
@@ -815,7 +775,6 @@ class ExplainResult:
     self-corrections, key terms and word confidence. Features, not scores. ``flags`` holds reasons
     the result needs care (:class:`ExplainFlags`); ``prompt`` is echoed as sent."""
 
-    models: ReadModels
     littlevoice_version: str
     transcript: str
     words: List[ExplainWord]
@@ -841,7 +800,6 @@ class ExplainResult:
     @classmethod
     def from_dict(cls, d: Json) -> ExplainResult:
         return cls(
-            models=ReadModels.from_dict(_dict(d.get("models"))),
             littlevoice_version=_str(d, "littlevoice_version"),
             transcript=_str(d, "transcript"),
             words=_list(d, "words", ExplainWord.from_dict),
@@ -882,7 +840,6 @@ class G2PWord:
 
 @dataclass(frozen=True)
 class G2PResult:
-    model: ModelInfo
     littlevoice_version: str
     text: str
     expected_ipa: str
@@ -893,7 +850,6 @@ class G2PResult:
     @classmethod
     def from_dict(cls, d: Json) -> G2PResult:
         return cls(
-            model=_model(d),
             littlevoice_version=_str(d, "littlevoice_version"),
             text=_str(d, "text"),
             expected_ipa=_str(d, "expected_ipa"),
