@@ -9,6 +9,7 @@ import re
 import random
 from dataclasses import dataclass
 from decimal import Decimal
+from urllib.parse import unquote, urlsplit
 from typing import IO, Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 import httpx
@@ -36,9 +37,13 @@ MAX_RETRY_AFTER = 60.0
 RETRY_STATUSES = frozenset({408, 502, 503, 504})
 RETRY_429_CODES = frozenset({ErrorCodes.RATE_LIMITED, ErrorCodes.TOO_MANY_CONCURRENT})
 
-AudioInput = Union[bytes, bytearray, memoryview, "os.PathLike[str]", str, IO[bytes]]
-"""Audio: raw bytes, a binary file-like object (anything with ``read()`` returning bytes), or a
-path to a file. WAV, FLAC, MP3, M4A, OGG or WebM; the server detects the format."""
+AudioInput = Union[bytes, bytearray, memoryview, "os.PathLike[str]", str, httpx.URL, IO[bytes]]
+"""Audio: a path to a file, an http(s) URL (a str starting with ``http://`` or ``https://``, or an
+``httpx.URL``), raw bytes, or a binary file-like object (anything with ``read()`` returning bytes).
+WAV, FLAC, MP3, M4A, OGG or WebM; the server detects the format."""
+
+MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
+"""Audio downloaded from a URL may be at most 50 MB."""
 
 FormValue = Union[str, int, float]
 
@@ -82,6 +87,8 @@ def default_headers(config: Config) -> Dict[str, str]:
 class Audio:
     data: bytes
     filename: str
+    url: Optional[str] = None
+    """Set while the audio is still to be downloaded from this URL (see ``download_request``)."""
 
 
 def _base_name(name: str) -> str:
@@ -89,14 +96,35 @@ def _base_name(name: str) -> str:
     return re.split(r"[\\/]", name)[-1]
 
 
+def _url_of(audio: Any) -> Optional[str]:
+    """The URL when ``audio`` is an ``httpx.URL`` or a str starting with http:// or https://."""
+    if isinstance(audio, httpx.URL):
+        return str(audio)
+    if isinstance(audio, str) and audio[:8].lower().startswith(("http://", "https://")):
+        return audio
+    return None
+
+
+def url_filename(url: str) -> str:
+    """The last path segment of a URL, without query or fragment ("audio" when there is none)."""
+    path = urlsplit(url).path
+    return unquote(path.rsplit("/", 1)[-1]) or "audio"
+
+
 def read_audio(audio: Any, filename: Optional[str] = None) -> Audio:
     """Buffer the audio once so every retry sends the same bytes.
 
-    The upload is named ``filename`` when given; otherwise after the path, or a file object's
-    own ``name``; otherwise "audio". Only the last part of a path is ever sent.
+    The upload is named ``filename`` when given; otherwise after the path, the URL's last path
+    segment, or a file object's own ``name``; otherwise "audio". Only the last part of a path is
+    ever sent. A URL is not fetched here: the returned ``Audio`` has ``url`` set and the client
+    downloads it (once, before the API request).
     """
     if filename is not None and not isinstance(filename, str):
         raise TypeError("filename must be a str")
+    url = _url_of(audio)
+    if url is not None:
+        chosen_url = filename if filename is not None else url_filename(url)
+        return Audio(b"", (_base_name(chosen_url) if chosen_url else "") or "audio", url=url)
     if isinstance(audio, (bytes, bytearray, memoryview)):
         data, name = bytes(audio), None
     elif isinstance(audio, (str, os.PathLike)):
@@ -108,7 +136,7 @@ def read_audio(audio: Any, filename: Optional[str] = None) -> Audio:
     else:
         read = getattr(audio, "read", None)
         if not callable(read):
-            raise TypeError("audio must be bytes, a binary file-like object, or a path (str or os.PathLike)")
+            raise TypeError("audio must be a path (str or os.PathLike), an http(s) URL, bytes, or a binary file-like object")
         raw = read()
         if not isinstance(raw, (bytes, bytearray, memoryview)):
             raise TypeError("audio file objects must be opened in binary mode ('rb')")
@@ -116,6 +144,48 @@ def read_audio(audio: Any, filename: Optional[str] = None) -> Audio:
         data, name = bytes(raw), own if isinstance(own, str) else None
     chosen = filename if filename is not None else name
     return Audio(data, (_base_name(chosen) if chosen else "") or "audio")
+
+
+def safe_url(url: str) -> str:
+    """Origin and path only, for error messages: a query string may hold a signed token, and
+    user info a password."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return f"{parts.scheme}://{host}{f':{port}' if port else ''}{parts.path}"
+
+
+def download_request(url: str, config: Config) -> httpx.Request:
+    """A bare GET for audio at ``url``. Built directly (not with ``client.build_request``) so none
+    of the client's default headers or cookies, and no Little Voice header, reach the URL's host."""
+    try:
+        return httpx.Request("GET", url, extensions={"timeout": httpx.Timeout(config.timeout).as_dict()})
+    except (httpx.InvalidURL, httpx.UnsupportedProtocol) as exc:
+        raise LittleVoiceError(f"Could not download audio from {safe_url(url)}: invalid URL") from exc
+
+
+def check_download_response(url: str, response: httpx.Response) -> None:
+    if not response.is_success:
+        raise LittleVoiceError(f"Could not download audio from {safe_url(url)}: HTTP {response.status_code}")
+    length = response.headers.get("content-length")
+    if length is not None and length.strip().isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
+        raise too_large(url)
+
+
+def too_large(url: str) -> LittleVoiceError:
+    return LittleVoiceError(f"Could not download audio from {safe_url(url)}: larger than {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB")
+
+
+def map_download_error(url: str, exc: httpx.TransportError) -> APIConnectionError:
+    # The transport's own message is left out: it may repeat the full URL.
+    if isinstance(exc, httpx.TimeoutException):
+        return APITimeoutError(f"Timed out downloading audio from {safe_url(url)}")
+    return APIConnectionError(f"Could not download audio from {safe_url(url)}: {type(exc).__name__}")
 
 
 def format_number(value: Union[int, float]) -> str:
@@ -170,6 +240,13 @@ def transcribe_spec(audio: Any, filename: Optional[str] = None) -> RequestSpec:
     return RequestSpec("POST", "/v1/transcribe", audio=read_audio(audio, filename))
 
 
+def _same(new_name: str, new: Any, old_name: str, old: Any) -> Any:
+    """The value of an option given under its new name, its old alias, or both (if they agree)."""
+    if new is not None and old is not None and new != old:
+        raise ValueError(f"{new_name}={new!r} and {old_name}={old!r} disagree; give only {new_name}")
+    return new if new is not None else old
+
+
 def score_spec(
     audio: Any,
     text: Optional[str],
@@ -178,7 +255,28 @@ def score_spec(
     mode: Optional[str],
     gop_threshold: Optional[float],
     filename: Optional[str] = None,
+    scores: Optional[bool] = None,
+    pass_score: Optional[float] = None,
+    allowed_errors: Optional[int] = None,
 ) -> RequestSpec:
+    # New names (scores, pass_score, allowed_errors) and their old aliases (mode, gop_threshold,
+    # tolerance) map to the same wire fields; conflicting values are an argument error.
+    if scores is not None:
+        if not isinstance(scores, bool):
+            raise TypeError("scores must be a bool")
+        scores_mode = "gop" if scores else "match"
+        if mode is not None and mode != scores_mode:
+            raise ValueError(f"scores={scores!r} and mode={mode!r} disagree; give only scores")
+        mode = scores_mode
+    if pass_score is not None:
+        check_number("pass_score", pass_score)
+        if mode is not None and mode != "gop":
+            raise ValueError("pass_score needs scores; it cannot be used with scores=False (mode='match')")
+        mode = "gop"
+    gop_threshold = _same("pass_score", pass_score, "gop_threshold", gop_threshold)
+    if allowed_errors is not None and (isinstance(allowed_errors, bool) or not isinstance(allowed_errors, int)):
+        raise TypeError("allowed_errors must be an int")
+    tolerance = _same("allowed_errors", allowed_errors, "tolerance", tolerance)
     if not text and not expected_ipa:
         raise ValueError("score needs text or expected_ipa")
     fields: Dict[str, Union[str, List[str]]] = {}
@@ -188,16 +286,16 @@ def score_spec(
         fields["expected_ipa"] = _check_str("expected_ipa", expected_ipa)
     if tolerance is not None:
         if isinstance(tolerance, bool) or not isinstance(tolerance, int):
-            raise TypeError("tolerance must be an int")
+            raise TypeError("tolerance (allowed_errors) must be an int")
         if tolerance < 0:
-            raise ValueError("tolerance must be 0 or more")
+            raise ValueError("allowed_errors (tolerance) must be 0 or more")
         fields["tolerance"] = str(tolerance)
     if mode is not None:
         fields["mode"] = _check_str("mode", mode)
     if gop_threshold is not None:
         check_number("gop_threshold", gop_threshold)
         if not 0 < gop_threshold <= 100:
-            raise ValueError("gop_threshold must be greater than 0 and at most 100")
+            raise ValueError("pass_score (gop_threshold) must be greater than 0 and at most 100")
         fields["gop_threshold"] = format_number(gop_threshold)
     return RequestSpec("POST", "/v1/score", fields=fields, audio=read_audio(audio, filename))
 

@@ -1,10 +1,10 @@
 """Little Voice: score children's speech.
 
-    from littlevoice import LittleVoice
+    from littlevoice import LittleVoice, samples
 
     with LittleVoice() as lv:  # reads LITTLEVOICE_API_KEY
-        result = lv.score(audio="ship.wav", text="ship")
-        print(result.words[0].correct)
+        result = lv.score(samples.word.audio, samples.word.text, scores=True)
+        print(result.words[0].correct)  # or lv.score("ship.wav", "ship")
 
 Scores support a teacher's judgment; they are not a diagnosis or placement decision.
 """
@@ -25,6 +25,7 @@ from .constants import (
     WordServiceStatuses,
 )
 from ._version import __version__
+from . import samples
 from .errors import (
     APIConnectionError,
     APIError,
@@ -72,6 +73,7 @@ __all__ = [
     "LittleVoice",
     "AsyncLittleVoice",
     "AudioInput",
+    "samples",
     "LittleVoiceError",
     "APIConnectionError",
     "APITimeoutError",

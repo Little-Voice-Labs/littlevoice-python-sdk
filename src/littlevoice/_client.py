@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import time
 from types import TracebackType
-from typing import Any, Awaitable, Callable, Iterable, Literal, Mapping, Optional, Type, TypeVar
+from typing import Any, Awaitable, Callable, Iterable, List, Literal, Mapping, Optional, Type, TypeVar
 
 import httpx
 
 from . import _base
-from ._base import AudioInput, Config, RequestSpec
+from ._base import Audio, AudioInput, Config, RequestSpec
 from .errors import LittleVoiceError
 from .models import ExplainResult, G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult
 
@@ -90,7 +90,33 @@ class LittleVoice:
 
     # --- transport
 
+    def _download(self, audio: Audio) -> Audio:
+        """Fetch URL audio once, without the API key or any Little Voice header."""
+        url = audio.url
+        assert url is not None
+        request = _base.download_request(url, self._config)
+        try:
+            response = self._client.send(request, auth=None, follow_redirects=True, stream=True)
+        except httpx.TransportError as exc:
+            raise _base.map_download_error(url, exc) from exc
+        try:
+            _base.check_download_response(url, response)
+            chunks: List[bytes] = []
+            total = 0
+            for chunk in response.iter_bytes():
+                total += len(chunk)
+                if total > _base.MAX_DOWNLOAD_BYTES:
+                    raise _base.too_large(url)
+                chunks.append(chunk)
+        except httpx.TransportError as exc:
+            raise _base.map_download_error(url, exc) from exc
+        finally:
+            response.close()
+        return Audio(b"".join(chunks), audio.filename)
+
     def _request(self, spec: RequestSpec, *, health: bool = False) -> Mapping[str, Any]:
+        if spec.audio is not None and spec.audio.url is not None:
+            spec.audio = self._download(spec.audio)
         attempt = 0
         while True:
             error: LittleVoiceError
@@ -121,33 +147,45 @@ class LittleVoice:
     def score(
         self,
         audio: AudioInput,
-        *,
         text: Optional[str] = None,
+        *,
+        scores: Optional[bool] = None,
+        pass_score: Optional[float] = None,
+        allowed_errors: Optional[int] = None,
         expected_ipa: Optional[str] = None,
-        tolerance: Optional[int] = None,
+        filename: Optional[str] = None,
         mode: Optional[Mode] = None,
         gop_threshold: Optional[float] = None,
-        filename: Optional[str] = None,
+        tolerance: Optional[int] = None,
     ) -> ScoreResult:
-        """``POST /v1/score``: expected vs heard sounds. Give ``text`` or ``expected_ipa``.
+        """``POST /v1/score``: expected vs heard sounds, word by word.
+
+        ``lv.score("ship.wav", "ship", scores=True)``
 
         Args:
-            tolerance: sound errors allowed per word before it is marked wrong (>= 0; server
-                default 0).
-            mode: ``ScoreModes.MATCH`` (server default) or ``ScoreModes.GOP`` (adds a 0-100 score
-                per word and sound).
-            gop_threshold: gop mode: a word scoring at least this is correct (0 < x <= 100).
-        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
-                path's or file object's own name, else "audio"). Don't put student names in it.
+            audio: a path, an http(s) URL, bytes or a binary file object.
+            text: the words the child was asked to say. Give this or ``expected_ipa``.
+            scores: add a 0-100 score per word and per sound, and ``sounded_like``.
+            pass_score: with scores, a word is correct at this score or above (0 < x <= 100;
+                server default 50). Turns ``scores`` on.
+            allowed_errors: without scores, sound errors allowed per word before it is marked
+                wrong (>= 0; server default 0).
+            expected_ipa: expected IPA, space-separated, instead of ``text``.
+            filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's, URL's or file object's own name, else "audio"). Don't put student names in it.
+            mode, gop_threshold, tolerance: older names for ``scores`` (``"gop"``/``"match"``),
+                ``pass_score`` and ``allowed_errors``; still accepted.
         """
-        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold, filename)
+        spec = _base.score_spec(
+            audio, text, expected_ipa, tolerance, mode, gop_threshold, filename, scores, pass_score, allowed_errors
+        )
         return ScoreResult.from_dict(self._request(spec))
 
     def read(
         self,
         audio: AudioInput,
-        *,
         passage: str,
+        *,
         misread_threshold: Optional[float] = None,
         filename: Optional[str] = None,
     ) -> ReadResult:
@@ -158,8 +196,8 @@ class LittleVoice:
             passage: the passage the child read.
             misread_threshold: score (0 < x <= 100) below which a "correct" word is flagged
                 ``possible_misread``.
-        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
-                path's or file object's own name, else "audio"). Don't put student names in it.
+            filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's, URL's or file object's own name, else "audio"). Don't put student names in it.
         """
         return ReadResult.from_dict(self._request(_base.read_spec(audio, passage, misread_threshold, filename)))
 
@@ -181,11 +219,11 @@ class LittleVoice:
             prompt: the question the child was asked (at most 2000 characters). Echoed back as
                 ``prompt``; never used for transcription.
             key_terms: words or short phrases to listen for (at most 50, each at most 6 words),
-                e.g. ``["tens", "regroup"]``. Sent as one form field per term.
+                e.g. ``["tens", "regroup"]``. Sent as one JSON-list form field.
             pause_threshold_ms: shortest silence counted as a pause (200-5000; server default 700).
             count_like_as_filler: count "like" as a filler (server default False).
-        filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
-                path's or file object's own name, else "audio"). Don't put student names in it.
+            filename: an upload name for bytes or a file object, e.g. "clip.webm" (default: the
+                path's, URL's or file object's own name, else "audio"). Don't put student names in it.
         """
         spec = _base.explain_spec(audio, prompt, key_terms, pause_threshold_ms, count_like_as_filler, filename)
         return ExplainResult.from_dict(self._request(spec))
@@ -259,7 +297,33 @@ class AsyncLittleVoice:
 
     # --- transport
 
+    async def _download(self, audio: Audio) -> Audio:
+        """Fetch URL audio once, without the API key or any Little Voice header."""
+        url = audio.url
+        assert url is not None
+        request = _base.download_request(url, self._config)
+        try:
+            response = await self._client.send(request, auth=None, follow_redirects=True, stream=True)
+        except httpx.TransportError as exc:
+            raise _base.map_download_error(url, exc) from exc
+        try:
+            _base.check_download_response(url, response)
+            chunks: List[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > _base.MAX_DOWNLOAD_BYTES:
+                    raise _base.too_large(url)
+                chunks.append(chunk)
+        except httpx.TransportError as exc:
+            raise _base.map_download_error(url, exc) from exc
+        finally:
+            await response.aclose()
+        return Audio(b"".join(chunks), audio.filename)
+
     async def _request(self, spec: RequestSpec, *, health: bool = False) -> Mapping[str, Any]:
+        if spec.audio is not None and spec.audio.url is not None:
+            spec.audio = await self._download(spec.audio)
         attempt = 0
         while True:
             error: LittleVoiceError
@@ -289,23 +353,28 @@ class AsyncLittleVoice:
     async def score(
         self,
         audio: AudioInput,
-        *,
         text: Optional[str] = None,
+        *,
+        scores: Optional[bool] = None,
+        pass_score: Optional[float] = None,
+        allowed_errors: Optional[int] = None,
         expected_ipa: Optional[str] = None,
-        tolerance: Optional[int] = None,
+        filename: Optional[str] = None,
         mode: Optional[Mode] = None,
         gop_threshold: Optional[float] = None,
-        filename: Optional[str] = None,
+        tolerance: Optional[int] = None,
     ) -> ScoreResult:
-        """``POST /v1/score``. Give ``text`` or ``expected_ipa``."""
-        spec = _base.score_spec(audio, text, expected_ipa, tolerance, mode, gop_threshold, filename)
+        """``POST /v1/score``. Same arguments as :meth:`LittleVoice.score`."""
+        spec = _base.score_spec(
+            audio, text, expected_ipa, tolerance, mode, gop_threshold, filename, scores, pass_score, allowed_errors
+        )
         return ScoreResult.from_dict(await self._request(spec))
 
     async def read(
         self,
         audio: AudioInput,
-        *,
         passage: str,
+        *,
         misread_threshold: Optional[float] = None,
         filename: Optional[str] = None,
     ) -> ReadResult:

@@ -1,15 +1,7 @@
 # Little Voice Python SDK
 
-Python client for the [Little Voice](https://littlevoicelabs.com) API, which scores children's
-speech: the sounds a child said, how they compare to the words they meant to say, how a
-passage reading went, and how a child explained their thinking.
-
-> **Scores support a teacher's judgment; they are not a diagnosis or placement decision.**
-> Keep this sentence in any UI that shows Little Voice scores.
-
-- Python 3.9+, one dependency (`httpx`), fully typed (`py.typed`).
-- Sync (`LittleVoice`) and async (`AsyncLittleVoice`) clients.
-- Automatic retries for rate limits, timeouts and temporary server errors.
+Score children's speech with the [Little Voice](https://littlevoicelabs.com) API: words, passage
+readings and spoken explanations.
 
 ## Install
 
@@ -17,122 +9,119 @@ passage reading went, and how a child explained their thinking.
 pip install littlevoice
 ```
 
-## Quickstart: score a word
+Python 3.9+, one dependency (`httpx`), fully typed, sync and async clients, automatic retries. Keep
+your API key on your server; never ship it in an app or web page.
+
+## Quickstart
 
 ```python
-from littlevoice import LittleVoice
+from littlevoice import LittleVoice, samples
 
-lv = LittleVoice(api_key="lv_live_...")  # or set LITTLEVOICE_API_KEY
+lv = LittleVoice()  # reads LITTLEVOICE_API_KEY
 
-with open("ship.wav", "rb") as f:
-    result = lv.score(audio=f, text="ship", mode="gop")
-
-word = result.words[0]
-print(word.word, word.correct, word.score)  # ship True 87
-print(result.heard_ipa)                     # ʃɪp
-print(word.phone_scores[0])                 # PhoneScore(phone='ʃ', score=91)
+result = lv.score(samples.word.audio, samples.word.text, scores=True)
+for word in result.words:
+    print(word.word, word.correct, word.score)  # ship True 100 / red True 100
 ```
 
-`audio` can be `bytes`, a binary file object (`open(path, "rb")`), or a path (`str` or
-`pathlib.Path`). WAV, FLAC, MP3, M4A, OGG and WebM all work; the server detects the format.
+With your own recording: `lv.score("ship.wav", "ship")`.
 
-The upload is named after the path or the file object's own name, or "audio" for bytes. Every
-audio method takes `filename=` to set it, for example for audio you recorded into memory:
-`lv.score(recording, text="ship", filename="clip.webm")`. Only the last part of a path is sent.
-Don't put student names or IDs in it.
-
-`mode="match"` (the default) counts sound errors per word against `tolerance` (default 0).
-`mode="gop"` also gives a 0-100 goodness-of-pronunciation `score` per word, `phone_scores` per
-sound and `sounded_like`; a word is `correct` when its score is at least `gop_threshold` (default
-50). Give `expected_ipa` instead of (or as well as) `text` to score against exact sounds.
-
-## Read a passage
+## What you can call
 
 ```python
-reading = lv.read(audio="reading.m4a", passage="The cat sat on the mat. It was a sunny day.")
-
-print(reading.accuracy, reading.words_correct_per_minute)
-for w in reading.words:
-    if w.result != "correct":
-        print(w.index, w.word, w.result, w.said)
+lv.score("ship.wav", "ship", scores=True)       # .words[i].correct, .score (0-100), .sounded_like
+lv.read("reading.m4a", "The cat sat on the mat.")  # .accuracy, .words_correct_per_minute, .words[i].result
+lv.explain("answer.webm", key_terms=["tens"])   # .transcript, .key_terms[i].said, .timing, .fillers
+lv.phonemes("clip.wav")                         # .heard_ipa: "ʃɪpɹɛd"
+lv.transcribe("clip.wav")                       # .text: "the cat sat on the hat ..."
+lv.g2p("ship red")                              # .expected_ipa: "ʃɪp ɹɛd"
 ```
 
-Each word's `result` is `correct`, `substitution`, `omission`, `self_correction`, `not_reached`
-or `possible_misread` (the word model heard it right but it scored below `misread_threshold`).
-`reading.insertions` lists extra words and repetitions; `reading.flags` and
-`reading.audio_quality` warn about noisy or short recordings.
-
-## Oral reasoning: a child explaining their thinking
+Audio can be a file path, an `https://` URL or `bytes`. The bundled `samples` (`word`,
+`reading`, `explanation`) work with every call:
 
 ```python
-with open("explanation.webm", "rb") as audio:
-    explanation = lv.explain(audio=audio, prompt="How did you solve 23 + 18?", key_terms=["tens", "regroup", "because"])
-print(explanation.key_terms)
+reading = lv.read(samples.reading.audio, samples.reading.passage)
+print(reading.accuracy)                                       # 0.95
+print([(w.word, w.said) for w in reading.words if w.result != "correct"])  # [('mat', 'hat')]
 
-for term in explanation.key_terms:
-    print(term.term, term.said, term.count, term.times)   # tens True 2 [1.1, 3.9]
-print(explanation.transcript)                            # their exact words, fillers included
-print(explanation.timing.words_per_minute, explanation.timing.longest_pause_s)
-print(explanation.fillers.count, [c.said for c in explanation.self_corrections])
+e = lv.explain(samples.explanation.audio, prompt=samples.explanation.prompt,
+               key_terms=samples.explanation.key_terms)
+print([(k.term, k.said) for k in e.key_terms])  # [('tens', True), ('regroup', True), ('because', True)]
 ```
 
-`explain` takes up to 2 minutes of audio and returns the child's exact words (`words`, each with
-`start`/`end` seconds, a 0-1 `confidence`, and `filler` / `filler_before` / `timing_estimated`
-markers), `timing` (speech time, words per minute, and each `pause` with the word indexes around
-it), `fillers`, `self_corrections` (`repeat` or `restart`, with the word indexes they span),
-`key_terms` (whether and when each was said), `low_confidence_words` and `flags`. These are
-features, not scores.
+The samples are synthetic adult speech (Piper, public-domain LJSpeech voice), for trying the API;
+not children's speech.
 
-All arguments but `audio` are optional and are sent only when set:
+> **Scores support a teacher's judgment; they are not a diagnosis or placement decision.**
+> Keep this sentence in any UI that shows Little Voice scores.
 
-| Argument | |
+## Reference
+
+### Audio
+
+Every audio method (`score`, `read`, `explain`, `phonemes`, `transcribe`) takes:
+
+- a **path** (`str` or `pathlib.Path`),
+- an **http(s) URL** (a `str` starting with `http://` or `https://`, or an `httpx.URL`). The SDK
+  downloads it once before calling the API, following redirects, within the client's `timeout`
+  and without retries. Your API key and Little Voice headers are never sent to the URL's host.
+  A failed download raises `LittleVoiceError` (`Could not download audio from ...: HTTP 404`;
+  `APIConnectionError` when the host can't be reached); files over 50 MB are refused.
+- **bytes** (`bytes`, `bytearray`, `memoryview`) or a binary file object (`open(path, "rb")`).
+
+WAV, FLAC, MP3, M4A, OGG and WebM all work; the server detects the format.
+
+The upload is named after the path, the URL's last path segment, or a file object's own name,
+else "audio". Every audio method takes `filename=` to set it, e.g.
+`lv.score(recording, "ship", filename="clip.webm")`. Only the last part of a path is sent.
+Don't put student names or IDs in file names.
+
+### Options
+
+**`score(audio, text=None, *, ...)`**: give `text` or `expected_ipa` (exact sounds, instead of or
+as well as `text`).
+
+| Option | |
 |---|---|
-| `prompt` | The question asked (at most 2000 characters). Echoed back as `explanation.prompt`; never used for transcription. |
+| `scores=True` | Add a 0-100 `score` per word, `phone_scores` per sound, and `sounded_like`. Without it, words are judged by counting sound errors. |
+| `pass_score` | With scores: a word is `correct` at this score or above (0 < x ≤ 100, default 50). Turns `scores` on. |
+| `allowed_errors` | Without scores: sound errors allowed per word before it is marked wrong (≥ 0, default 0). |
+| `expected_ipa` | Expected IPA, space-separated. |
+
+Older names still work: `mode="gop"`/`"match"` (= `scores=True`/`False`), `gop_threshold`
+(= `pass_score`), `tolerance` (= `allowed_errors`). Giving a new name and its old one with
+different values raises `ValueError`, as does `pass_score` with `scores=False`.
+
+**`read(audio, passage, *, misread_threshold=None)`**: each word's `result` is `correct`,
+`substitution`, `omission`, `self_correction`, `not_reached` or `possible_misread` (the word model
+heard it right but it scored below `misread_threshold`, 0 < x ≤ 100). `reading.insertions` lists
+extra words and repetitions; `reading.flags` and `reading.audio_quality` warn about noisy or short
+recordings.
+
+**`explain(audio, *, ...)`**: up to 2 minutes of a child explaining their thinking. Returns their
+exact words (`words`, each with `start`/`end` seconds, a 0-1 `confidence`, and `filler` /
+`filler_before` / `timing_estimated` markers), `timing` (speech time, words per minute, each
+`pause` with the word indexes around it), `fillers`, `self_corrections` (`repeat` or `restart`,
+with the word indexes they span), `key_terms` (whether, how often and when each was said),
+`low_confidence_words` and `flags`. These are features, not scores.
+
+| Option | |
+|---|---|
+| `prompt` | The question asked (at most 2000 characters). Echoed back as `.prompt`; never used for transcription. |
 | `key_terms` | Up to 50 words or short phrases (each at most 6 words) to listen for. Sent as one form field holding a JSON list, so a term may contain a comma. |
 | `pause_threshold_ms` | Shortest silence counted as a pause, 200-5000 (default 700). |
 | `count_like_as_filler` | Count "like" as a filler (default `False`). |
 
-## Other methods
+**`phonemes(audio)`**: heard IPA with per-symbol timings. **`transcribe(audio)`**: a word
+transcript. **`g2p(text)`**: the expected IPA for text (`.expected_ipa`, `.words[i].ipa`).
+**`health()`**: `status` is `"ok"`, `"loading"` or `"error"` (also returned on 503).
 
-```python
-lv.phonemes(audio="clip.wav")       # heard IPA with per-symbol timings
-lv.transcribe(audio="clip.wav")     # word transcript (word model)
-lv.g2p("ship red")                  # expected IPA for text: .expected_ipa, .words[i].ipa
-lv.health()                         # status "ok" | "loading" | "error" (also returned on 503)
-```
+Options are sent only when set. Every result is a frozen dataclass with snake_case attributes
+matching the API's JSON, plus `.raw` (the parsed JSON dict). Unknown fields are ignored, so newer
+servers don't break older SDKs.
 
-Every result is a frozen dataclass with snake_case attributes matching the API's JSON, plus
-`.raw` (the parsed JSON dict). Unknown fields are ignored, so newer servers don't break older
-SDKs. Keyed calls carry a `usage` block:
-
-```python
-u = result.usage
-if u is not None:
-    print(u.tier, u.this_call_cost_usd, u.minutes_used)
-    print(f"{u.minutes_remaining} minutes left")  # always a number: every plan is prepaid
-    if u.next_expiry:                             # any tier, when some minutes expire
-        print("next minutes expire", u.next_expiry)
-```
-
-`minutes_used_period` is `"lifetime"` on Free and `"calendar_month"` on Pay as you go and
-Custom. `rate_usd_per_minute` is the rate actually paid for the call and can be a blended value
-such as `0.04333`.
-
-## Async
-
-```python
-import asyncio
-from littlevoice import AsyncLittleVoice
-
-async def main() -> None:
-    async with AsyncLittleVoice() as lv:
-        result = await lv.score(audio="ship.wav", text="ship")
-        print(result.words[0].correct)
-
-asyncio.run(main())
-```
-
-## Configuration
+### Configuration
 
 | Argument | Default | |
 |---|---|---|
@@ -145,10 +134,10 @@ asyncio.run(main())
 
 Use the client as a context manager (`with LittleVoice() as lv:`) or call `lv.close()`.
 
-## Errors and retries
+### Errors and retries
 
 ```
-LittleVoiceError                 base of everything the SDK raises
+LittleVoiceError                 base of everything the SDK raises (and failed audio downloads)
 ├── APIConnectionError           network failure, no HTTP response
 │   └── APITimeoutError          an attempt exceeded `timeout`
 └── APIError                     any non-2xx response
@@ -159,8 +148,7 @@ LittleVoiceError                 base of everything the SDK raises
 ```
 
 `APIError` has `status`, `code`, `message`, `docs_url`, `buy_url`, `retry_after` (seconds),
-`usage` and `body`. Bad arguments (e.g. `score()` with neither `text` nor `expected_ipa`) raise
-`ValueError`/`TypeError` before any request is sent.
+`usage` and `body`. Bad arguments raise `ValueError`/`TypeError` before any request is sent.
 
 **429 and 402 mean different things:**
 
@@ -175,7 +163,7 @@ LittleVoiceError                 base of everything the SDK raises
 from littlevoice import ErrorCodes, InsufficientMinutesError, RateLimitError
 
 try:
-    result = lv.read(audio="reading.m4a", passage=passage)
+    result = lv.read("reading.m4a", passage)
 except InsufficientMinutesError as err:
     print("Out of minutes. Buy more:", err.buy_url)
 except RateLimitError as err:
@@ -190,7 +178,24 @@ and 429 `rate_limited` / `too_many_concurrent`. It waits for `Retry-After` when 
 one (at most 60 s), otherwise `min(0.5 × 2^attempt, 8)` seconds with ±25% jitter. Other 4xx
 errors and 500 are not retried. Failed calls are never billed, so retries are safe.
 
-## Named values
+### Usage
+
+Keyed calls carry a `usage` block:
+
+```python
+u = result.usage
+if u is not None:
+    print(u.tier, u.this_call_cost_usd, u.minutes_used)
+    print(f"{u.minutes_remaining} minutes left")  # always a number: every plan is prepaid
+    if u.next_expiry:                             # any tier, when some minutes expire
+        print("next minutes expire", u.next_expiry)
+```
+
+`minutes_used_period` is `"lifetime"` on Free and `"calendar_month"` on Pay as you go and
+Custom. `rate_usd_per_minute` is the rate actually paid for the call and can be a blended value
+such as `0.04333`.
+
+### Named values
 
 Fields with a fixed set of values are plain strings, so a value a newer server adds never breaks
 parsing. Compare them with these constants (and treat anything else as unknown). Each constant
@@ -198,7 +203,7 @@ parsing. Compare them with these constants (and treat anything else as unknown).
 
 | Class | Values of |
 |---|---|
-| `ScoreModes` | `score(mode=...)` and `ScoreResult.mode`: `MATCH`, `GOP` |
+| `ScoreModes` | `ScoreResult.mode` (and the older `score(mode=...)`): `MATCH`, `GOP` |
 | `ReadWordResults` | `ReadWord.result`: `CORRECT`, `SUBSTITUTION`, `OMISSION`, `SELF_CORRECTION`, `NOT_REACHED`, `POSSIBLE_MISREAD` |
 | `InsertionTypes` | `Insertion.type`: `INSERTION`, `REPETITION` |
 | `ReadFlags` | `ReadResult.flags`, e.g. `NOISY_AUDIO`, `POSSIBLE_MISREAD`, `NO_TIMING` |
@@ -209,18 +214,23 @@ parsing. Compare them with these constants (and treat anything else as unknown).
 | `HealthStatuses`, `WordServiceStatuses` | `Health.status` and `Health.word_service` |
 | `ErrorCodes` | `APIError.code`, e.g. `NO_SPEECH`, `AUDIO_TOO_LONG`, `WORD_SERVICE_UNAVAILABLE` |
 
-```python
-from littlevoice import ReadFlags, ReadWordResults
+### Async
 
-reading = lv.read(audio="reading.m4a", passage=passage)
-for word in reading.words:
-    if word.result == ReadWordResults.OMISSION:
-        print(word.word, "was skipped")
-if ReadFlags.NOISY_AUDIO in reading.flags:
-    print("The recording was noisy: check the result by ear.")
+`AsyncLittleVoice` has the same arguments and methods; URL audio is downloaded asynchronously.
+
+```python
+import asyncio
+from littlevoice import AsyncLittleVoice, samples
+
+async def main() -> None:
+    async with AsyncLittleVoice() as lv:
+        result = await lv.score(samples.word.audio, samples.word.text)
+        print(result.words[0].correct)
+
+asyncio.run(main())
 ```
 
-## Local server
+### Local server
 
 A Little Voice server running on your machine needs no key:
 
@@ -229,20 +239,15 @@ lv = LittleVoice(base_url="http://127.0.0.1:8080")
 print(lv.health().status)
 ```
 
-## Example
-
-```sh
-python examples/quickstart.py ship.wav "ship"
-```
-
-## Development
+### Development
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 .venv/bin/mypy src tests
+python examples/quickstart.py            # scores the bundled sample; or: quickstart.py ship.wav "ship"
 ```
 
 The live smoke test in `tests/test_live.py` runs only when `LITTLEVOICE_LIVE_BASE_URL` is set
 (plus `LITTLEVOICE_LIVE_API_KEY` if that server needs one; `LITTLEVOICE_LIVE_READ=1` adds read,
-explain and transcribe, which need a word service).
+explain and transcribe, which need a word service). It uses the bundled samples.
