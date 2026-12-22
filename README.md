@@ -116,6 +116,10 @@ with the word indexes they span), `key_terms` (whether, how often and when each 
 **`phonemes(audio)`**: heard IPA with per-symbol timings. **`transcribe(audio)`**: a word
 transcript. **`g2p(text)`**: the expected IPA for text (`.expected_ipa`, `.words[i].ipa`).
 **`health()`**: `status` is `"ok"`, `"loading"` or `"error"` (also returned on 503).
+**`warmup()`**: `POST /v1/warmup?source=sdk`. Starts the word model (used by read, transcribe
+and explain) so the first of those calls doesn't wait for a cold start. Returns at once; needs no
+API key and uses no minutes. Call it when a user is about to record. `status` is `"warming"`,
+`"warm"` or `"skipped"`; too many from one address raise `RateLimitError`.
 
 Options are sent only when set. Every result is a frozen dataclass with snake_case attributes
 matching the API's JSON, plus `.raw` (the parsed JSON dict). Unknown fields are ignored, so newer
@@ -212,6 +216,7 @@ parsing. Compare them with these constants (and treat anything else as unknown).
 | `PhoneErrorTypes` | `PhoneError.type`: `SUBSTITUTION`, `DELETION`, `INSERTION` |
 | `AlignmentOpTypes` | `AlignmentOp.type`: `MATCH` plus the three above |
 | `HealthStatuses`, `WordServiceStatuses` | `Health.status` and `Health.word_service` |
+| `WarmupStatuses` | `WarmupResult.status`: `WARMING`, `WARM`, `SKIPPED` |
 | `ErrorCodes` | `APIError.code`, e.g. `NO_SPEECH`, `AUDIO_TOO_LONG`, `WORD_SERVICE_UNAVAILABLE` |
 
 ### Async

@@ -18,6 +18,7 @@ from littlevoice import (
     LittleVoice,
     PermissionDeniedError,
     RateLimitError,
+    WarmupStatuses,
 )
 
 from .conftest import EXPLAIN_BODY, META, SCORE_BODY, USAGE, MakeClient, error_body, multipart, multipart_all, respond
@@ -596,6 +597,42 @@ def test_health_non_json_503_raises_after_retries(make_client: MakeClient) -> No
     with pytest.raises(APIError):
         lv.health()
     assert len(rec.requests) == 3
+
+
+# --- warmup -----------------------------------------------------------------------------------
+
+
+def test_warmup_posts_with_source_sdk(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(202, {"status": "warming"}))
+    w = lv.warmup()
+    req = rec.last
+    assert req.method == "POST"
+    assert req.url.path == "/v1/warmup"
+    assert dict(req.url.params) == {"source": "sdk"}
+    assert req.content == b""
+    assert w.status == WarmupStatuses.WARMING and w.raw == {"status": "warming"}
+
+
+def test_warmup_without_key_sends_no_auth(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(202, {"status": "warm"}), api_key=None)
+    assert lv.warmup().status == "warm"
+    assert "authorization" not in rec.last.headers
+
+
+def test_warmup_429_raises_rate_limit_error(make_client: MakeClient) -> None:
+    body = {"error": {"code": "rate_limited", "message": "Too many warm-ups from this address. Try again later."}}
+    lv, rec, _ = make_client(*[respond(429, body, headers={"Retry-After": "60"}) for _ in range(3)])
+    with pytest.raises(RateLimitError) as info:
+        lv.warmup()
+    assert info.value.code == "rate_limited" and info.value.retry_after == 60
+    assert all(r.url.path == "/v1/warmup" for r in rec.requests)
+
+
+def test_warmup_404_when_disabled(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(404, {"detail": "Not Found"}))
+    with pytest.raises(APIError) as info:
+        lv.warmup()
+    assert info.value.status == 404
 
 
 # --- result parsing ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, TypeVar
 __all__ = [
     "Usage",
     "Health",
+    "WarmupResult",
     "Symbol",
     "PhonemesResult",
     "PhoneError",
@@ -215,6 +216,21 @@ class Health:
             threads=_opt_int(d, "threads"),
             raw=dict(d),
         )
+
+
+# --- warmup -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WarmupResult:
+    """``status`` is ``"warming"``, ``"warm"`` or ``"skipped"`` (:class:`WarmupStatuses`)."""
+
+    status: str
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> WarmupResult:
+        return cls(status=_str(d, "status"), raw=dict(d))
 
 
 # --- phonemes ---------------------------------------------------------------------------------

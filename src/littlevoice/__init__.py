@@ -22,6 +22,7 @@ from .constants import (
     ReadWordResults,
     ScoreModes,
     SelfCorrectionTypes,
+    WarmupStatuses,
     WordServiceStatuses,
 )
 from ._version import __version__
@@ -64,6 +65,7 @@ from .models import (
     Symbol,
     TranscribeResult,
     Usage,
+    WarmupResult,
 )
 
 __all__ = [
@@ -107,6 +109,7 @@ __all__ = [
     "Symbol",
     "TranscribeResult",
     "Usage",
+    "WarmupResult",
     "AlignmentOpTypes",
     "ErrorCodes",
     "ExplainFlags",
@@ -117,5 +120,6 @@ __all__ = [
     "ReadWordResults",
     "ScoreModes",
     "SelfCorrectionTypes",
+    "WarmupStatuses",
     "WordServiceStatuses",
 ]

@@ -3,7 +3,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from littlevoice import AsyncLittleVoice, InsufficientMinutesError, RateLimitError
+from littlevoice import AsyncLittleVoice, InsufficientMinutesError, RateLimitError, WarmupStatuses
 
 from .conftest import EXPLAIN_BODY, META, SCORE_BODY, MakeAsyncClient, error_body, multipart, multipart_all, respond
 
@@ -110,6 +110,21 @@ async def test_async_health_on_503(make_async_client: MakeAsyncClient) -> None:
     lv, rec, _ = make_async_client(respond(503, {"status": "loading", "detail": None, "word_service": "down", **META}))
     h = await lv.health()
     assert h.status == "loading" and len(rec.requests) == 1
+
+
+async def test_async_warmup(make_async_client: MakeAsyncClient) -> None:
+    lv, rec, _ = make_async_client(respond(202, {"status": "skipped"}))
+    w = await lv.warmup()
+    req = rec.last
+    assert req.method == "POST" and req.url.path == "/v1/warmup" and dict(req.url.params) == {"source": "sdk"}
+    assert w.status == WarmupStatuses.SKIPPED
+
+
+async def test_async_warmup_429(make_async_client: MakeAsyncClient) -> None:
+    body = {"error": {"code": "rate_limited", "message": "Too many warm-ups"}}
+    lv, _, _ = make_async_client(respond(429, body, headers={"Retry-After": "60"}), max_retries=0)
+    with pytest.raises(RateLimitError):
+        await lv.warmup()
 
 
 async def test_async_validation_before_request(make_async_client: MakeAsyncClient) -> None:

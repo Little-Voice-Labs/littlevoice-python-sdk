@@ -17,6 +17,7 @@ from littlevoice import (
     ReadWordResults,
     ScoreModes,
     SelfCorrectionTypes,
+    WarmupStatuses,
     WordServiceStatuses,
 )
 
@@ -63,6 +64,7 @@ def test_values_match_the_wire() -> None:
         AlignmentOpTypes.INSERTION,
     ] == ["match", "substitution", "deletion", "insertion"]
     assert [HealthStatuses.OK, HealthStatuses.LOADING, HealthStatuses.ERROR] == ["ok", "loading", "error"]
+    assert [WarmupStatuses.WARMING, WarmupStatuses.WARM, WarmupStatuses.SKIPPED] == ["warming", "warm", "skipped"]
     assert [WordServiceStatuses.UP, WordServiceStatuses.DOWN, WordServiceStatuses.CONFIGURED] == [
         "up",
         "down",

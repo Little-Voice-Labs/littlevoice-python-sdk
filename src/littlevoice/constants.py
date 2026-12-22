@@ -28,6 +28,7 @@ __all__ = [
     "ReadWordResults",
     "ScoreModes",
     "SelfCorrectionTypes",
+    "WarmupStatuses",
     "WordServiceStatuses",
 ]
 
@@ -150,6 +151,17 @@ class WordServiceStatuses:
     """Unavailable: read, explain and transcribe fail with ``word_service_unavailable``."""
     CONFIGURED: Final = "configured"
     """Configured but not probed (probing would start a GPU); assumed up until a call fails."""
+
+
+class WarmupStatuses:
+    """Values of :attr:`WarmupResult.status`."""
+
+    WARMING: Final = "warming"
+    """A warm-up started; the word model is starting in the background."""
+    WARM: Final = "warm"
+    """The word model was used or warmed recently, so nothing was started."""
+    SKIPPED: Final = "skipped"
+    """The server has no word service configured, so there is nothing to warm."""
 
 
 class ErrorCodes:

@@ -12,7 +12,7 @@ import httpx
 from . import _base
 from ._base import Audio, AudioInput, Config, RequestSpec
 from .errors import LittleVoiceError
-from .models import ExplainResult, G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult
+from .models import ExplainResult, G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult, WarmupResult
 
 Mode = Literal["match", "gop"]
 _C = TypeVar("_C", bound="LittleVoice")
@@ -139,6 +139,16 @@ class LittleVoice:
         """``GET /healthz``. Returns the body for 200 and for 503 (model loading or failed to
         load; ``status`` says which)."""
         return Health.from_dict(self._request(_base.health_spec(), health=True))
+
+    def warmup(self) -> WarmupResult:
+        """``POST /v1/warmup?source=sdk``. Starts the word model (used by read, transcribe and
+        explain) so the first of those calls doesn't wait for a cold start. Returns at once; needs
+        no API key and uses no minutes. Call it when a user is about to record.
+
+        ``status`` is ``"warming"``, ``"warm"`` or ``"skipped"`` (:class:`WarmupStatuses`). Too many
+        warm-ups from one address raise :class:`RateLimitError` (429); a server with warm-ups
+        turned off answers 404 (:class:`APIError`)."""
+        return WarmupResult.from_dict(self._request(_base.warmup_spec()))
 
     def phonemes(self, audio: AudioInput, *, filename: Optional[str] = None) -> PhonemesResult:
         """``POST /v1/phonemes``: the IPA heard, with each symbol's timing."""
@@ -345,6 +355,16 @@ class AsyncLittleVoice:
     async def health(self) -> Health:
         """``GET /healthz``. Returns the body for 200 and for 503 (``status`` says which)."""
         return Health.from_dict(await self._request(_base.health_spec(), health=True))
+
+    async def warmup(self) -> WarmupResult:
+        """``POST /v1/warmup?source=sdk``. Starts the word model (used by read, transcribe and
+        explain) so the first of those calls doesn't wait for a cold start. Returns at once; needs
+        no API key and uses no minutes. Call it when a user is about to record.
+
+        ``status`` is ``"warming"``, ``"warm"`` or ``"skipped"`` (:class:`WarmupStatuses`). Too many
+        warm-ups from one address raise :class:`RateLimitError` (429); a server with warm-ups
+        turned off answers 404 (:class:`APIError`)."""
+        return WarmupResult.from_dict(await self._request(_base.warmup_spec()))
 
     async def phonemes(self, audio: AudioInput, *, filename: Optional[str] = None) -> PhonemesResult:
         """``POST /v1/phonemes``."""

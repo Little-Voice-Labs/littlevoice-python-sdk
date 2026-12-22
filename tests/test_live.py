@@ -35,6 +35,10 @@ def test_live_health(lv: LittleVoice) -> None:
     assert lv.health().status in ("ok", "loading", "error")
 
 
+def test_live_warmup(lv: LittleVoice) -> None:
+    assert lv.warmup().status in ("warming", "warm", "skipped")
+
+
 def test_live_phonemes(lv: LittleVoice) -> None:
     r = lv.phonemes(CLIP)
     assert r.heard_ipa

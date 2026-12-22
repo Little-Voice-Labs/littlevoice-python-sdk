@@ -359,6 +359,10 @@ def health_spec() -> RequestSpec:
     return RequestSpec("GET", "/healthz")
 
 
+def warmup_spec() -> RequestSpec:
+    return RequestSpec("POST", "/v1/warmup", params={"source": "sdk"})
+
+
 def _check_str(name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a str")
