@@ -30,7 +30,7 @@ With your own recording: `lv.score("ship.wav", "ship")`.
 
 ```python
 lv.score("ship.wav", "ship", scores=True)       # .words[i].correct, .score (0-100), .sounded_like
-lv.read("reading.m4a", "The cat sat on the mat.")  # .accuracy, .words_correct_per_minute, .words[i].result
+lv.read("reading.m4a", "The cat sat on the mat.")  # .passage, .accuracy, .words_correct_per_minute, .words[i].result
 lv.explain("answer.webm", key_terms=["tens"])   # .transcript, .key_terms[i].said, .timing, .fillers
 lv.phonemes("clip.wav")                         # .heard_ipa: "ʃɪpɹɛd"
 lv.transcribe("clip.wav")                       # .text: "the cat sat on the hat ..."

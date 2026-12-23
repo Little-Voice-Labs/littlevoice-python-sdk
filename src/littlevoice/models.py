@@ -541,6 +541,7 @@ class ReadResult:
     """A passage reading. ``flags`` holds reasons the result needs care (:class:`ReadFlags`)."""
 
     littlevoice_version: str
+    passage: str  # as sent, punctuation included; ``words`` has one entry per word of it
     passage_words: int
     attempted_words: int
     correct_words: int
@@ -569,6 +570,7 @@ class ReadResult:
     def from_dict(cls, d: Json) -> ReadResult:
         return cls(
             littlevoice_version=_str(d, "littlevoice_version"),
+            passage=_str(d, "passage"),
             passage_words=_int(d, "passage_words"),
             attempted_words=_int(d, "attempted_words"),
             correct_words=_int(d, "correct_words"),

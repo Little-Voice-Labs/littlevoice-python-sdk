@@ -93,6 +93,7 @@ def test_live_g2p(lv: LittleVoice) -> None:
 @needs_read
 def test_live_read(lv: LittleVoice) -> None:
     r = lv.read(READ_CLIP, PASSAGE)
+    assert r.passage == PASSAGE
     assert r.passage_words == 20
     wrong = [(w.word, w.result, w.said) for w in r.words if w.result != "correct"]
     assert wrong == [("mat", "substitution", "hat")]

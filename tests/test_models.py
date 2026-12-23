@@ -107,6 +107,7 @@ def test_phonemes_result() -> None:
 
 READ_BODY: Dict[str, Any] = {
     "littlevoice_version": "0.9.0",
+    "passage": "The hen had a red hat.",
     "passage_words": 5,
     "attempted_words": 4,
     "correct_words": 3,
@@ -139,6 +140,8 @@ READ_BODY: Dict[str, Any] = {
 
 def test_read_result() -> None:
     r = ReadResult.from_dict(READ_BODY)
+    assert r.passage == "The hen had a red hat."
+    assert ReadResult.from_dict({k: v for k, v in READ_BODY.items() if k != "passage"}).passage == ""
     assert r.words_correct_per_minute == 61.2
     assert [w.result for w in r.words] == ["correct", "substitution", "possible_misread", "self_correction", "not_reached"]
     assert r.words[2].sounded_like == {"ə": "eɪ"} and r.words[2].word_model == "correct"
