@@ -281,3 +281,7 @@ python examples/quickstart.py            # scores the bundled sample; or: quicks
 The live smoke test in `tests/test_live.py` runs only when `LITTLEVOICE_LIVE_BASE_URL` is set
 (plus `LITTLEVOICE_LIVE_API_KEY` if that server needs one; `LITTLEVOICE_LIVE_READ=1` adds read,
 explain and transcribe, which need a word service). It uses the bundled samples.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

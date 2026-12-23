@@ -8,12 +8,16 @@ version = "0.1.0"
 description = "Python SDK for the Little Voice API: score children's speech."
 readme = "README.md"
 requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Little Voice Labs" }]
 keywords = ["speech", "pronunciation", "reading", "children", "littlevoice"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Typing :: Typed",
+    "Intended Audience :: Developers",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
     "Operating System :: OS Independent",
 ]
 dependencies = ["httpx>=0.23,<1"]
@@ -24,6 +28,8 @@ dev = ["pytest>=7", "anyio>=3", "mypy>=1.5", "build>=1", "hatchling"]
 [project.urls]
 Homepage = "https://littlevoicelabs.com"
 Documentation = "https://littlevoicelabs.com/developers"
+Repository = "https://github.com/Little-Voice-Labs/littlevoice-python-sdk"
+Issues = "https://github.com/Little-Voice-Labs/littlevoice-python-sdk/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/littlevoice"]
