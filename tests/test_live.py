@@ -39,6 +39,23 @@ def test_live_warmup(lv: LittleVoice) -> None:
     assert lv.warmup().status in ("warming", "warm", "skipped")
 
 
+def test_live_pricing() -> None:
+    # Public: no key needed.
+    with LittleVoice(api_key="", base_url=BASE_URL) as client:
+        p = client.pricing()
+    assert p.currency and p.packs and p.free_minutes >= 0
+    assert all(isinstance(k.price_usd, str) and k.minutes > 0 for k in p.packs)
+
+
+def test_live_offers(lv: LittleVoice) -> None:
+    assert isinstance(lv.offers().offers, list)
+
+
+def test_live_purchases(lv: LittleVoice) -> None:
+    r = lv.purchases()
+    assert isinstance(r.purchases, list) and len(r.purchases) <= 20
+
+
 def test_live_phonemes(lv: LittleVoice) -> None:
     r = lv.phonemes(CLIP)
     assert r.heard_ipa

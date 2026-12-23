@@ -215,21 +215,32 @@ class RequestSpec:
     fields: Optional[Dict[str, Union[str, List[str]]]] = None
     """Form fields; a list value is sent as one repeated field per item."""
     audio: Optional[Audio] = None
+    json: Optional[Dict[str, str]] = None
+    """A JSON object body (sent as ``application/json``), for checkout."""
     retry_429: bool = True
     """False for warmup: its 429 asks to wait up to an hour, so it is raised at once."""
+    retry: bool = True
+    """False for checkout: no error is ever retried (connection errors, timeouts, 5xx and 429
+    included), since a retry could start a second checkout."""
 
 
 def build_request(client: Union[httpx.Client, httpx.AsyncClient], config: Config, spec: RequestSpec) -> httpx.Request:
     files: Optional[List[Tuple[str, Tuple[str, bytes, str]]]] = None
     if spec.audio is not None:
         files = [("audio", (spec.audio.filename, spec.audio.data, "application/octet-stream"))]
+    headers = default_headers(config)
+    content: Optional[bytes] = None
+    if spec.json is not None:
+        content = json.dumps(spec.json, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers["Content-Type"] = "application/json"
     return client.build_request(
         spec.method,
         config.base_url + spec.path,
         params=spec.params,
         data=spec.fields or None,
         files=files,
-        headers=default_headers(config),
+        content=content,
+        headers=headers,
         timeout=config.timeout,
     )
 
@@ -365,6 +376,29 @@ def warmup_spec() -> RequestSpec:
     return RequestSpec("POST", "/v1/warmup", params={"source": "sdk"}, retry_429=False)
 
 
+def pricing_spec() -> RequestSpec:
+    return RequestSpec("GET", "/v1/pricing")
+
+
+def offers_spec() -> RequestSpec:
+    return RequestSpec("GET", "/v1/offers")
+
+
+def purchases_spec() -> RequestSpec:
+    return RequestSpec("GET", "/v1/purchases")
+
+
+def checkout_spec(pack: Optional[str], offer: Optional[str]) -> RequestSpec:
+    if (pack is None) == (offer is None):
+        raise ValueError("checkout needs exactly one of pack or offer")
+    name, value = ("pack", pack) if pack is not None else ("offer", offer)
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be a str")
+    if not value.strip():
+        raise ValueError(f"{name} must not be empty")
+    return RequestSpec("POST", "/v1/checkout", json={name: value}, retry=False)
+
+
 def _check_str(name: str, value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a str")
@@ -456,7 +490,9 @@ def is_health_body(response: httpx.Response) -> bool:
 # --- retries ----------------------------------------------------------------------------------
 
 
-def should_retry(error: LittleVoiceError, retry_429: bool = True) -> bool:
+def should_retry(error: LittleVoiceError, retry_429: bool = True, retry: bool = True) -> bool:
+    if not retry:
+        return False
     if isinstance(error, APIConnectionError):
         return True
     if isinstance(error, APIError):

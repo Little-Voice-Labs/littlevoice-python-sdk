@@ -12,6 +12,7 @@ from littlevoice import (
     HealthStatuses,
     InsertionTypes,
     PhoneErrorTypes,
+    PurchaseStatuses,
     ReadFlags,
     ReadResult,
     ReadWordResults,
@@ -65,6 +66,13 @@ def test_values_match_the_wire() -> None:
     ] == ["match", "substitution", "deletion", "insertion"]
     assert [HealthStatuses.OK, HealthStatuses.LOADING, HealthStatuses.ERROR] == ["ok", "loading", "error"]
     assert [WarmupStatuses.WARMING, WarmupStatuses.WARM, WarmupStatuses.SKIPPED] == ["warming", "warm", "skipped"]
+    assert [
+        PurchaseStatuses.OPEN,
+        PurchaseStatuses.PAYMENT_PENDING,
+        PurchaseStatuses.PAID,
+        PurchaseStatuses.FAILED,
+        PurchaseStatuses.EXPIRED,
+    ] == ["open", "payment_pending", "paid", "failed", "expired"]
     assert [WordServiceStatuses.UP, WordServiceStatuses.DOWN, WordServiceStatuses.CONFIGURED] == [
         "up",
         "down",
@@ -87,6 +95,11 @@ def test_values_match_the_wire() -> None:
         ErrorCodes.SERVICE_UNAVAILABLE,
         ErrorCodes.MODEL_NOT_LOADED,
         ErrorCodes.NOT_FOUND,
+        ErrorCodes.INVALID_REQUEST,
+        ErrorCodes.UNKNOWN_PACK,
+        ErrorCodes.UNKNOWN_OFFER,
+        ErrorCodes.BILLING_UNAVAILABLE,
+        ErrorCodes.PRICING_UNAVAILABLE,
         ErrorCodes.HTTP_ERROR,
         ErrorCodes.INVALID_RESPONSE,
     ] == [
@@ -106,6 +119,11 @@ def test_values_match_the_wire() -> None:
         "service_unavailable",
         "model_not_loaded",
         "not_found",
+        "invalid_request",
+        "unknown_pack",
+        "unknown_offer",
+        "billing_unavailable",
+        "pricing_unavailable",
         "http_error",
         "invalid_response",
     ]

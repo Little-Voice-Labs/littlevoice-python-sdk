@@ -12,7 +12,20 @@ import httpx
 from . import _base
 from ._base import Audio, AudioInput, Config, RequestSpec
 from .errors import LittleVoiceError
-from .models import ExplainResult, G2PResult, Health, PhonemesResult, ReadResult, ScoreResult, TranscribeResult, WarmupResult
+from .models import (
+    CheckoutResult,
+    ExplainResult,
+    G2PResult,
+    Health,
+    OffersResult,
+    PhonemesResult,
+    PricingResult,
+    PurchasesResult,
+    ReadResult,
+    ScoreResult,
+    TranscribeResult,
+    WarmupResult,
+)
 
 Mode = Literal["match", "gop"]
 _C = TypeVar("_C", bound="LittleVoice")
@@ -128,7 +141,7 @@ class LittleVoice:
                 if response.is_success or (health and _base.is_health_body(response)):
                     return _base.json_body(response)
                 error = _base.make_api_error(response)
-            if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429):
+            if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429, spec.retry):
                 raise error
             self._sleep(_base.retry_delay(attempt, error))
             attempt += 1
@@ -246,6 +259,32 @@ class LittleVoice:
         """``GET /v1/g2p``: the expected IPA for some text, as the scorer compares it."""
         return G2PResult.from_dict(self._request(_base.g2p_spec(text)))
 
+    # --- billing
+
+    def pricing(self) -> PricingResult:
+        """``GET /v1/pricing``. Public prices: the packs on sale, their rates and the free minutes.
+        Needs no API key."""
+        return PricingResult.from_dict(self._request(_base.pricing_spec()))
+
+    def offers(self) -> OffersResult:
+        """``GET /v1/offers``. Your account's private custom offers that can be bought now."""
+        return OffersResult.from_dict(self._request(_base.offers_spec()))
+
+    def purchases(self) -> PurchasesResult:
+        """``GET /v1/purchases``. Your recent purchases, newest first, and their state."""
+        return PurchasesResult.from_dict(self._request(_base.purchases_spec()))
+
+    def checkout(self, *, pack: Optional[str] = None, offer: Optional[str] = None) -> CheckoutResult:
+        """``POST /v1/checkout``. Starts a checkout for one pack (a code from :meth:`pricing`) or
+        one of your custom offers (an id from :meth:`offers`). Open ``checkout_url`` in a browser
+        to pay; the minutes are added once payment clears (see :meth:`purchases`). Never retried,
+        so a failure can't open a second checkout.
+
+        Give exactly one of ``pack`` and ``offer``. Raises :class:`APIError` with code
+        ``unknown_pack`` or ``unknown_offer`` (404), or ``billing_unavailable`` (503) when buying
+        minutes isn't open."""
+        return CheckoutResult.from_dict(self._request(_base.checkout_spec(pack, offer)))
+
 
 class AsyncLittleVoice:
     """Asynchronous Little Voice client. Same arguments and methods as :class:`LittleVoice`,
@@ -345,7 +384,7 @@ class AsyncLittleVoice:
                 if response.is_success or (health and _base.is_health_body(response)):
                     return _base.json_body(response)
                 error = _base.make_api_error(response)
-            if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429):
+            if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429, spec.retry):
                 raise error
             await self._sleep(_base.retry_delay(attempt, error))
             attempt += 1
@@ -422,3 +461,25 @@ class AsyncLittleVoice:
     async def g2p(self, text: str) -> G2PResult:
         """``GET /v1/g2p``."""
         return G2PResult.from_dict(await self._request(_base.g2p_spec(text)))
+
+    # --- billing
+
+    async def pricing(self) -> PricingResult:
+        """``GET /v1/pricing``. Public prices: the packs on sale, their rates and the free minutes.
+        Needs no API key."""
+        return PricingResult.from_dict(await self._request(_base.pricing_spec()))
+
+    async def offers(self) -> OffersResult:
+        """``GET /v1/offers``. Your account's private custom offers that can be bought now."""
+        return OffersResult.from_dict(await self._request(_base.offers_spec()))
+
+    async def purchases(self) -> PurchasesResult:
+        """``GET /v1/purchases``. Your recent purchases, newest first, and their state."""
+        return PurchasesResult.from_dict(await self._request(_base.purchases_spec()))
+
+    async def checkout(self, *, pack: Optional[str] = None, offer: Optional[str] = None) -> CheckoutResult:
+        """``POST /v1/checkout``. Starts a checkout for one pack (a code from :meth:`pricing`) or
+        one of your custom offers (an id from :meth:`offers`). Open ``checkout_url`` in a browser
+        to pay; the minutes are added once payment clears (see :meth:`purchases`). Never retried,
+        so a failure can't open a second checkout. Same arguments as :meth:`LittleVoice.checkout`."""
+        return CheckoutResult.from_dict(await self._request(_base.checkout_spec(pack, offer)))

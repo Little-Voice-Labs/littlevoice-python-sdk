@@ -24,6 +24,7 @@ __all__ = [
     "HealthStatuses",
     "InsertionTypes",
     "PhoneErrorTypes",
+    "PurchaseStatuses",
     "ReadFlags",
     "ReadWordResults",
     "ScoreModes",
@@ -164,6 +165,21 @@ class WarmupStatuses:
     """The server has no word service configured, so there is nothing to warm."""
 
 
+class PurchaseStatuses:
+    """Values of :attr:`Purchase.status`."""
+
+    OPEN: Final = "open"
+    """The checkout was started and not yet paid."""
+    PAYMENT_PENDING: Final = "payment_pending"
+    """Paid by bank transfer that hasn't cleared yet; the minutes are added when it does."""
+    PAID: Final = "paid"
+    """Paid; the minutes were added."""
+    FAILED: Final = "failed"
+    """The payment failed."""
+    EXPIRED: Final = "expired"
+    """The checkout expired without payment."""
+
+
 class ErrorCodes:
     """Values of :attr:`APIError.code`."""
 
@@ -199,6 +215,16 @@ class ErrorCodes:
     """503: the phonetic model hasn't finished loading. Retried automatically."""
     NOT_FOUND: Final = "not_found"
     """404: no such endpoint."""
+    INVALID_REQUEST: Final = "invalid_request"
+    """422: checkout was sent neither or both of a pack and an offer."""
+    UNKNOWN_PACK: Final = "unknown_pack"
+    """404: checkout named a pack that isn't on sale (see ``pricing()``)."""
+    UNKNOWN_OFFER: Final = "unknown_offer"
+    """404: checkout named an offer that isn't open to your account (see ``offers()``)."""
+    BILLING_UNAVAILABLE: Final = "billing_unavailable"
+    """503: buying minutes isn't available right now; checkout is never retried."""
+    PRICING_UNAVAILABLE: Final = "pricing_unavailable"
+    """503: prices can't be loaded right now. Retried automatically."""
     HTTP_ERROR: Final = "http_error"
     """Any other HTTP error, including responses with no Little Voice error body (e.g. a proxy page)."""
     INVALID_RESPONSE: Final = "invalid_response"

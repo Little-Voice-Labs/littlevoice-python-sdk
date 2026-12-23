@@ -35,6 +35,8 @@ lv.explain("answer.webm", key_terms=["tens"])   # .transcript, .key_terms[i].sai
 lv.phonemes("clip.wav")                         # .heard_ipa: "ʃɪpɹɛd"
 lv.transcribe("clip.wav")                       # .text: "the cat sat on the hat ..."
 lv.g2p("ship red")                              # .expected_ipa: "ʃɪp ɹɛd"
+lv.pricing()                                    # .packs[i].code, .price_usd: "10.00", .free_minutes
+lv.checkout(pack="starter")                     # .checkout_url: open it in a browser to pay
 ```
 
 Audio can be a file path, an `https://` URL or `bytes`. The bundled `samples` (`word`,
@@ -121,6 +123,26 @@ and explain) so the first of those calls doesn't wait for a cold start. Returns 
 API key and uses no minutes. Call it when a user is about to record. `status` is `"warming"`,
 `"warm"` or `"skipped"`; too many from one address raise `RateLimitError` at once (not retried).
 
+### Buying minutes
+
+| Call | |
+|---|---|
+| `pricing()` | `GET /v1/pricing`. Public prices: the packs on sale, their rates and the free minutes. Needs no API key. `.packs[i]` has `code`, `name`, `minutes`, `price_cents`, `price_usd`, `rate_usd_per_minute`, `rate_cents_per_minute`; also `currency`, `free_minutes`, `billing` and `expiry`. |
+| `offers()` | `GET /v1/offers`. Your account's private custom offers that can be bought now: `.offers[i]` has `id`, `name`, `minutes`, `price_usd`, `rate_usd_per_minute`, `last_buy_on` (or `None`). |
+| `purchases()` | `GET /v1/purchases`. Your recent purchases, newest first, and their state: `.purchases[i]` has `checkout_id`, `pack_code` or `offer_id`, `name`, `minutes`, `price_usd`, `status` (`PurchaseStatuses`), `created_at`, `paid_at`. |
+| `checkout(*, pack=None, offer=None)` | `POST /v1/checkout`. Starts a checkout for one pack (a code from `pricing()`) or one of your custom offers (an id from `offers()`); give exactly one. Open `.checkout_url` in a browser to pay; the minutes are added once payment clears (see `purchases()`; bank transfers show as `payment_pending` until then). Never retried, so a failure can't open a second checkout. |
+
+```python
+pack = min(lv.pricing().packs, key=lambda p: p.minutes)
+session = lv.checkout(pack=pack.code)
+print("Pay here:", session.checkout_url)
+```
+
+Prices and rates are decimal strings (`"10.00"`, `"0.045"`), never floats: use
+`decimal.Decimal(pack.price_usd)` for arithmetic. `checkout` raises `APIError` with code
+`unknown_pack` / `unknown_offer` (404), `invalid_request` (422) or `billing_unavailable` (503,
+buying minutes isn't open).
+
 Options are sent only when set. Every result is a frozen dataclass with snake_case attributes
 matching the API's JSON, plus `.raw` (the parsed JSON dict). Unknown fields are ignored, so newer
 servers don't break older SDKs.
@@ -180,7 +202,9 @@ except RateLimitError as err:
 The SDK retries (up to `max_retries`) connection errors, timeouts, HTTP 408, 502, 503 and 504,
 and 429 `rate_limited` / `too_many_concurrent`. It waits for `Retry-After` when the server sends
 one (at most 60 s), otherwise `min(0.5 × 2^attempt, 8)` seconds with ±25% jitter. Other 4xx
-errors and 500 are not retried. Failed calls are never billed, so retries are safe.
+errors and 500 are not retried. Failed calls are never billed, so retries are safe. The one
+exception is `checkout()`, which is never retried for any error, so a failure can't open a second
+checkout.
 
 ### Usage
 
@@ -217,7 +241,8 @@ parsing. Compare them with these constants (and treat anything else as unknown).
 | `AlignmentOpTypes` | `AlignmentOp.type`: `MATCH` plus the three above |
 | `HealthStatuses`, `WordServiceStatuses` | `Health.status` and `Health.word_service` |
 | `WarmupStatuses` | `WarmupResult.status`: `WARMING`, `WARM`, `SKIPPED` |
-| `ErrorCodes` | `APIError.code`, e.g. `NO_SPEECH`, `AUDIO_TOO_LONG`, `WORD_SERVICE_UNAVAILABLE` |
+| `PurchaseStatuses` | `Purchase.status`: `OPEN`, `PAYMENT_PENDING`, `PAID`, `FAILED`, `EXPIRED` |
+| `ErrorCodes` | `APIError.code`, e.g. `NO_SPEECH`, `AUDIO_TOO_LONG`, `WORD_SERVICE_UNAVAILABLE`; for buying minutes `BILLING_UNAVAILABLE`, `PRICING_UNAVAILABLE`, `UNKNOWN_PACK`, `UNKNOWN_OFFER`, `INVALID_REQUEST` |
 
 ### Async
 

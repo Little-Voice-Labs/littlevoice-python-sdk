@@ -43,6 +43,16 @@ __all__ = [
     "ExplainResult",
     "G2PWord",
     "G2PResult",
+    "PricingBilling",
+    "PricePack",
+    "PricingExpiry",
+    "PricingResult",
+    "Offer",
+    "OffersResult",
+    "Purchase",
+    "PurchasesResult",
+    "CheckoutPurchase",
+    "CheckoutResult",
 ]
 
 T = TypeVar("T")
@@ -870,6 +880,220 @@ class G2PResult:
             text=_str(d, "text"),
             expected_ipa=_str(d, "expected_ipa"),
             words=_list(d, "words", G2PWord.from_dict),
+            usage=_usage(d),
+            raw=dict(d),
+        )
+
+
+# --- billing ----------------------------------------------------------------------------------
+#
+# Money and rates (``price_usd``, ``rate_usd_per_minute``, ``rate_cents_per_minute``) are decimal
+# strings such as ``"10.00"`` and ``"0.035"``, kept as sent so no precision is lost: use
+# ``decimal.Decimal(pack.price_usd)`` to do arithmetic.
+
+
+@dataclass(frozen=True)
+class PricingBilling:
+    """How calls are billed: by the ``unit`` (``"second"``), at least ``minimum_seconds`` a call,
+    rounded up to whole ``round_up_to_seconds``."""
+
+    unit: str
+    minimum_seconds: int
+    round_up_to_seconds: int
+
+    @classmethod
+    def from_dict(cls, d: Json) -> PricingBilling:
+        return cls(
+            unit=_str(d, "unit"),
+            minimum_seconds=_int(d, "minimum_seconds"),
+            round_up_to_seconds=_int(d, "round_up_to_seconds"),
+        )
+
+
+@dataclass(frozen=True)
+class PricePack:
+    """A pack of minutes on sale. Buy it with ``checkout(pack=pack.code)``."""
+
+    code: str
+    name: str
+    minutes: int
+    price_cents: int
+    price_usd: str
+    rate_cents_per_minute: str
+    rate_usd_per_minute: str
+
+    @classmethod
+    def from_dict(cls, d: Json) -> PricePack:
+        return cls(
+            code=_str(d, "code"),
+            name=_str(d, "name"),
+            minutes=_int(d, "minutes"),
+            price_cents=_int(d, "price_cents"),
+            price_usd=_str(d, "price_usd"),
+            rate_cents_per_minute=_str(d, "rate_cents_per_minute"),
+            rate_usd_per_minute=_str(d, "rate_usd_per_minute"),
+        )
+
+
+@dataclass(frozen=True)
+class PricingExpiry:
+    """Bought minutes expire ``months`` after purchase; ``applies_to_free_minutes`` says whether
+    the free minutes expire too."""
+
+    months: int
+    applies_to_free_minutes: bool
+
+    @classmethod
+    def from_dict(cls, d: Json) -> PricingExpiry:
+        return cls(months=_int(d, "months"), applies_to_free_minutes=_bool(d, "applies_to_free_minutes"))
+
+
+@dataclass(frozen=True)
+class PricingResult:
+    """Public prices (``GET /v1/pricing``): the packs on sale, their rates and the free minutes."""
+
+    currency: str
+    price_book_version: int
+    free_minutes: int
+    free_minutes_need_card: bool
+    billing: PricingBilling
+    packs: List[PricePack]
+    expiry: PricingExpiry
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> PricingResult:
+        return cls(
+            currency=_str(d, "currency"),
+            price_book_version=_int(d, "price_book_version"),
+            free_minutes=_int(d, "free_minutes"),
+            free_minutes_need_card=_bool(d, "free_minutes_need_card"),
+            billing=PricingBilling.from_dict(_dict(d.get("billing"))),
+            packs=_list(d, "packs", PricePack.from_dict),
+            expiry=PricingExpiry.from_dict(_dict(d.get("expiry"))),
+            raw=dict(d),
+        )
+
+
+@dataclass(frozen=True)
+class Offer:
+    """A private custom offer for your account. Buy it with ``checkout(offer=offer.id)`` on or
+    before ``last_buy_on`` (YYYY-MM-DD; ``None`` when it doesn't lapse)."""
+
+    id: str
+    name: str
+    minutes: int
+    rate_usd_per_minute: str
+    price_usd: str
+    last_buy_on: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> Offer:
+        return cls(
+            id=_str(d, "id"),
+            name=_str(d, "name"),
+            minutes=_int(d, "minutes"),
+            rate_usd_per_minute=_str(d, "rate_usd_per_minute"),
+            price_usd=_str(d, "price_usd"),
+            last_buy_on=_opt_str(d, "last_buy_on"),
+        )
+
+
+@dataclass(frozen=True)
+class OffersResult:
+    offers: List[Offer]
+    usage: Optional[Usage] = None
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> OffersResult:
+        return cls(offers=_list(d, "offers", Offer.from_dict), usage=_usage(d), raw=dict(d))
+
+
+@dataclass(frozen=True)
+class Purchase:
+    """One checkout. ``status`` is ``"open"``, ``"payment_pending"``, ``"paid"``, ``"failed"`` or
+    ``"expired"`` (:class:`PurchaseStatuses`). Exactly one of ``pack_code`` and ``offer_id`` is
+    set. ``created_at`` and ``paid_at`` are ISO 8601 strings."""
+
+    checkout_id: str
+    name: str
+    minutes: int
+    price_usd: str
+    status: str
+    created_at: str
+    pack_code: Optional[str] = None
+    offer_id: Optional[str] = None
+    paid_at: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> Purchase:
+        return cls(
+            checkout_id=_str(d, "checkout_id"),
+            name=_str(d, "name"),
+            minutes=_int(d, "minutes"),
+            price_usd=_str(d, "price_usd"),
+            status=_str(d, "status"),
+            created_at=_str(d, "created_at"),
+            pack_code=_opt_str(d, "pack_code"),
+            offer_id=_opt_str(d, "offer_id"),
+            paid_at=_opt_str(d, "paid_at"),
+        )
+
+
+@dataclass(frozen=True)
+class PurchasesResult:
+    """Your recent purchases, newest first (up to 20)."""
+
+    purchases: List[Purchase]
+    usage: Optional[Usage] = None
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> PurchasesResult:
+        return cls(purchases=_list(d, "purchases", Purchase.from_dict), usage=_usage(d), raw=dict(d))
+
+
+@dataclass(frozen=True)
+class CheckoutPurchase:
+    """What a checkout is for. Exactly one of ``pack_code`` and ``offer_id`` is set."""
+
+    name: str
+    minutes: int
+    price_usd: str
+    price_book_version: int
+    pack_code: Optional[str] = None
+    offer_id: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, d: Json) -> CheckoutPurchase:
+        return cls(
+            name=_str(d, "name"),
+            minutes=_int(d, "minutes"),
+            price_usd=_str(d, "price_usd"),
+            price_book_version=_int(d, "price_book_version"),
+            pack_code=_opt_str(d, "pack_code"),
+            offer_id=_opt_str(d, "offer_id"),
+        )
+
+
+@dataclass(frozen=True)
+class CheckoutResult:
+    """A started checkout. Open ``checkout_url`` in a browser to pay; the minutes are added once
+    payment clears (see ``purchases()``)."""
+
+    checkout_id: str
+    checkout_url: str
+    purchase: CheckoutPurchase
+    usage: Optional[Usage] = None
+    raw: Dict[str, Any] = _raw()
+
+    @classmethod
+    def from_dict(cls, d: Json) -> CheckoutResult:
+        return cls(
+            checkout_id=_str(d, "checkout_id"),
+            checkout_url=_str(d, "checkout_url"),
+            purchase=CheckoutPurchase.from_dict(_dict(d.get("purchase"))),
             usage=_usage(d),
             raw=dict(d),
         )
