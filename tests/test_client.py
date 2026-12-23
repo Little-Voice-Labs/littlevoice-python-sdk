@@ -619,13 +619,19 @@ def test_warmup_without_key_sends_no_auth(make_client: MakeClient) -> None:
     assert "authorization" not in rec.last.headers
 
 
-def test_warmup_429_raises_rate_limit_error(make_client: MakeClient) -> None:
+def test_warmup_429_raises_at_once_without_retrying(make_client: MakeClient) -> None:
     body = {"error": {"code": "rate_limited", "message": "Too many warm-ups from this address. Try again later."}}
-    lv, rec, _ = make_client(*[respond(429, body, headers={"Retry-After": "60"}) for _ in range(3)])
+    lv, rec, sleeps = make_client(*[respond(429, body, headers={"Retry-After": "3600"}) for _ in range(3)])
     with pytest.raises(RateLimitError) as info:
         lv.warmup()
-    assert info.value.code == "rate_limited" and info.value.retry_after == 60
-    assert all(r.url.path == "/v1/warmup" for r in rec.requests)
+    assert info.value.code == "rate_limited" and info.value.retry_after == 3600
+    assert len(rec.requests) == 1 and sleeps.calls == []
+
+
+def test_warmup_still_retries_503(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(503, {"error": {"code": "unavailable", "message": "busy"}}), respond(202, {"status": "warm"}))
+    assert lv.warmup().status == WarmupStatuses.WARM
+    assert len(rec.requests) == 2
 
 
 def test_warmup_404_when_disabled(make_client: MakeClient) -> None:

@@ -215,6 +215,8 @@ class RequestSpec:
     fields: Optional[Dict[str, Union[str, List[str]]]] = None
     """Form fields; a list value is sent as one repeated field per item."""
     audio: Optional[Audio] = None
+    retry_429: bool = True
+    """False for warmup: its 429 asks to wait up to an hour, so it is raised at once."""
 
 
 def build_request(client: Union[httpx.Client, httpx.AsyncClient], config: Config, spec: RequestSpec) -> httpx.Request:
@@ -360,7 +362,7 @@ def health_spec() -> RequestSpec:
 
 
 def warmup_spec() -> RequestSpec:
-    return RequestSpec("POST", "/v1/warmup", params={"source": "sdk"})
+    return RequestSpec("POST", "/v1/warmup", params={"source": "sdk"}, retry_429=False)
 
 
 def _check_str(name: str, value: Any) -> str:
@@ -454,13 +456,13 @@ def is_health_body(response: httpx.Response) -> bool:
 # --- retries ----------------------------------------------------------------------------------
 
 
-def should_retry(error: LittleVoiceError) -> bool:
+def should_retry(error: LittleVoiceError, retry_429: bool = True) -> bool:
     if isinstance(error, APIConnectionError):
         return True
     if isinstance(error, APIError):
         if error.status in RETRY_STATUSES:
             return True
-        if error.status == 429 and error.code in RETRY_429_CODES:
+        if retry_429 and error.status == 429 and error.code in RETRY_429_CODES:
             return True
     return False
 

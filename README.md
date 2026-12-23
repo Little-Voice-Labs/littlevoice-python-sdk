@@ -119,7 +119,7 @@ transcript. **`g2p(text)`**: the expected IPA for text (`.expected_ipa`, `.words
 **`warmup()`**: `POST /v1/warmup?source=sdk`. Starts the word model (used by read, transcribe
 and explain) so the first of those calls doesn't wait for a cold start. Returns at once; needs no
 API key and uses no minutes. Call it when a user is about to record. `status` is `"warming"`,
-`"warm"` or `"skipped"`; too many from one address raise `RateLimitError`.
+`"warm"` or `"skipped"`; too many from one address raise `RateLimitError` at once (not retried).
 
 Options are sent only when set. Every result is a frozen dataclass with snake_case attributes
 matching the API's JSON, plus `.raw` (the parsed JSON dict). Unknown fields are ignored, so newer

@@ -122,9 +122,10 @@ async def test_async_warmup(make_async_client: MakeAsyncClient) -> None:
 
 async def test_async_warmup_429(make_async_client: MakeAsyncClient) -> None:
     body = {"error": {"code": "rate_limited", "message": "Too many warm-ups"}}
-    lv, _, _ = make_async_client(respond(429, body, headers={"Retry-After": "60"}), max_retries=0)
+    lv, rec, _ = make_async_client(*[respond(429, body, headers={"Retry-After": "60"}) for _ in range(3)])
     with pytest.raises(RateLimitError):
         await lv.warmup()
+    assert len(rec.requests) == 1  # not retried
 
 
 async def test_async_validation_before_request(make_async_client: MakeAsyncClient) -> None:
