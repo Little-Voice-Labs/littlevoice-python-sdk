@@ -140,7 +140,7 @@ class LittleVoice:
             else:
                 if response.is_success or (health and _base.is_health_body(response)):
                     return _base.json_body(response)
-                error = _base.make_api_error(response)
+                error = _base.make_api_error(response, bool(self._config.api_key))
             if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429, spec.retry):
                 raise error
             self._sleep(_base.retry_delay(attempt, error))
@@ -383,7 +383,7 @@ class AsyncLittleVoice:
             else:
                 if response.is_success or (health and _base.is_health_body(response)):
                     return _base.json_body(response)
-                error = _base.make_api_error(response)
+                error = _base.make_api_error(response, bool(self._config.api_key))
             if attempt >= self._config.max_retries or not _base.should_retry(error, spec.retry_429, spec.retry):
                 raise error
             await self._sleep(_base.retry_delay(attempt, error))

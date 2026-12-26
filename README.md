@@ -6,11 +6,30 @@ readings and spoken explanations.
 ## Install
 
 ```sh
-pip install littlevoice
+pip install git+https://github.com/Little-Voice-Labs/littlevoice-python-sdk
 ```
+
+Coming to PyPI as `littlevoice`; until then, install from GitHub as above.
 
 Python 3.9+, one dependency (`httpx`), fully typed, sync and async clients, automatic retries. Keep
 your API key on your server; never ship it in an app or web page.
+
+## Get an API key
+
+1. Sign up at **[littlevoicelabs.com/signup](https://littlevoicelabs.com/signup)** with your work
+   email (personal addresses like Gmail aren't accepted). We email you a 6-digit code to confirm it.
+2. Your account starts with **30 free minutes** of audio, every endpoint included.
+3. On your [dashboard](https://littlevoicelabs.com/dashboard), under **API keys**, name a key and
+   click **Create key**. Copy it straight away: it's shown only once.
+4. Put it in your server's environment:
+
+   ```bash
+   export LITTLEVOICE_API_KEY=lv_live_...
+   ```
+
+Already have an account? [Sign in](https://littlevoicelabs.com/signin). Pricing is at
+[littlevoicelabs.com/pricing](https://littlevoicelabs.com/pricing). If a call is made without a
+key, the error message says where to get one.
 
 ## Quickstart
 

@@ -436,7 +436,24 @@ _ERROR_CLASSES = {
 }
 
 
-def make_api_error(response: httpx.Response) -> APIError:
+SIGNUP_URL = "https://littlevoicelabs.com/signup"
+NO_KEY_HINT = (
+    "No API key was sent: pass api_key or set LITTLEVOICE_API_KEY. "
+    f"Get a key at {SIGNUP_URL} (30 free minutes; sign up with a work email, "
+    "then create a key on your dashboard)."
+)
+
+
+def make_api_error(response: httpx.Response, has_key: bool = True) -> APIError:
+    """The APIError for a non-2xx response. A 401 sent without a key says where to get one."""
+    error = _make_api_error(response)
+    if error.status == 401 and not has_key:
+        error.message = f"{error.message} {NO_KEY_HINT}"
+        error.args = (error.message,)
+    return error
+
+
+def _make_api_error(response: httpx.Response) -> APIError:
     status = response.status_code
     data = parse_json(response)
     err = data.get("error") if isinstance(data, dict) else None

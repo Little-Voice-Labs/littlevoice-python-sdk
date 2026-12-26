@@ -196,6 +196,17 @@ def test_offers_without_key_is_an_authentication_error(make_client: MakeClient) 
         lv.offers()
     assert info.value.code == ErrorCodes.INVALID_API_KEY
     assert "authorization" not in rec.last.headers and len(rec.requests) == 1
+    message = info.value.message
+    assert message.startswith("Custom offers need an API key.")
+    assert "LITTLEVOICE_API_KEY" in message and "https://littlevoicelabs.com/signup" in message
+    assert "https://littlevoicelabs.com/signup" in str(info.value)
+
+
+def test_a_401_with_a_key_adds_no_signup_hint(make_client: MakeClient) -> None:
+    lv, _, _ = make_client(respond(401, error_body("invalid_api_key", "This API key is not valid.")))
+    with pytest.raises(AuthenticationError) as info:
+        lv.offers()
+    assert info.value.message == "This API key is not valid."
 
 
 # --- purchases --------------------------------------------------------------------------------
