@@ -57,7 +57,6 @@ SCORE_BODY: Dict[str, Any] = {
     ],
     "duration_s": 0.8,
     "inference_s": 0.1,
-    "processing_s": 0.15,
     "notes": ["Scores support a teacher's judgment; they are not a diagnosis or placement decision."],
     "usage": USAGE,
 }
@@ -108,9 +107,6 @@ EXPLAIN_BODY: Dict[str, Any] = {
     "duration_s": 5.0,
     "phonetic_s": 0.3,
     "phonetic_on": "gpu",
-    "word_service_s": 1.2,
-    "gpu_seconds": 1.4,
-    "processing_s": 1.7,
     "prompt": "How did you solve 23 + 18?",
     "usage": USAGE,
     "a_future_field": [1, 2],

@@ -265,7 +265,6 @@ class PhonemesResult:
     symbols: List[Symbol]
     duration_s: float
     inference_s: float
-    processing_s: float
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
 
@@ -278,7 +277,6 @@ class PhonemesResult:
             symbols=_list(d, "symbols", Symbol.from_dict),
             duration_s=_float(d, "duration_s"),
             inference_s=_float(d, "inference_s"),
-            processing_s=_float(d, "processing_s"),
             usage=_usage(d),
             raw=dict(d),
         )
@@ -410,7 +408,6 @@ class ScoreResult:
     alignment: List[AlignmentOp]
     duration_s: float
     inference_s: float
-    processing_s: float
     notes: List[str]
     gop_threshold: Optional[float] = None
     mean_score: Optional[int] = None
@@ -432,7 +429,6 @@ class ScoreResult:
             alignment=_list(d, "alignment", AlignmentOp.from_dict),
             duration_s=_float(d, "duration_s"),
             inference_s=_float(d, "inference_s"),
-            processing_s=_float(d, "processing_s"),
             notes=_str_list(d, "notes"),
             gop_threshold=_opt_float(d, "gop_threshold"),
             mean_score=_opt_int(d, "mean_score"),
@@ -557,12 +553,9 @@ class ReadResult:
     duration_s: float
     phonetic_s: float
     phonetic_on: str
-    word_service_s: float
-    processing_s: float
     accuracy: Optional[float] = None
     words_correct_per_minute: Optional[float] = None
     reading_seconds: Optional[float] = None
-    gpu_seconds: Optional[float] = None
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
 
@@ -586,12 +579,9 @@ class ReadResult:
             duration_s=_float(d, "duration_s"),
             phonetic_s=_float(d, "phonetic_s"),
             phonetic_on=_str(d, "phonetic_on"),
-            word_service_s=_float(d, "word_service_s"),
-            processing_s=_float(d, "processing_s"),
             accuracy=_opt_float(d, "accuracy"),
             words_correct_per_minute=_opt_float(d, "words_correct_per_minute"),
             reading_seconds=_opt_float(d, "reading_seconds"),
-            gpu_seconds=_opt_float(d, "gpu_seconds"),
             usage=_usage(d),
             raw=dict(d),
         )
@@ -604,9 +594,6 @@ class TranscribeResult:
     chunks: List[Chunk]
     audio_quality: AudioQuality
     duration_s: float
-    word_service_s: float
-    processing_s: float
-    gpu_seconds: Optional[float] = None
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
 
@@ -618,9 +605,6 @@ class TranscribeResult:
             chunks=_list(d, "chunks", Chunk.from_dict),
             audio_quality=AudioQuality.from_dict(_dict(d.get("audio_quality"))),
             duration_s=_float(d, "duration_s"),
-            word_service_s=_float(d, "word_service_s"),
-            processing_s=_float(d, "processing_s"),
-            gpu_seconds=_opt_float(d, "gpu_seconds"),
             usage=_usage(d),
             raw=dict(d),
         )
@@ -818,9 +802,6 @@ class ExplainResult:
     duration_s: float
     phonetic_s: float
     phonetic_on: str
-    word_service_s: float
-    processing_s: float
-    gpu_seconds: Optional[float] = None
     prompt: Optional[str] = None
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
@@ -843,9 +824,6 @@ class ExplainResult:
             duration_s=_float(d, "duration_s"),
             phonetic_s=_float(d, "phonetic_s"),
             phonetic_on=_str(d, "phonetic_on"),
-            word_service_s=_float(d, "word_service_s"),
-            processing_s=_float(d, "processing_s"),
-            gpu_seconds=_opt_float(d, "gpu_seconds"),
             prompt=_opt_str(d, "prompt"),
             usage=_usage(d),
             raw=dict(d),

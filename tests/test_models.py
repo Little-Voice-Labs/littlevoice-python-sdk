@@ -97,7 +97,6 @@ def test_phonemes_result() -> None:
         "symbols": [{"symbol": "ʃ", "start": 0.1, "end": 0.2}],
         "duration_s": 0.8,
         "inference_s": 0.1,
-        "processing_s": 0.2,
     }
     r = PhonemesResult.from_dict(body)
     assert r.symbols[0].symbol == "ʃ" and r.symbols[0].end == 0.2
@@ -132,9 +131,6 @@ READ_BODY: Dict[str, Any] = {
     "duration_s": 3.0,
     "phonetic_s": 0.4,
     "phonetic_on": "cpu",
-    "word_service_s": 1.1,
-    "gpu_seconds": None,
-    "processing_s": 1.6,
 }
 
 
@@ -150,7 +146,7 @@ def test_read_result() -> None:
     assert r.words[4].start is None
     assert r.insertions[0].after_index == -1
     assert r.audio_quality.snr_db is None and r.audio_quality.noisy is True
-    assert r.misread_threshold == 35.0 and r.gpu_seconds is None
+    assert r.misread_threshold == 35.0
     assert r.chunks[0].forced_cut is False
 
 
@@ -166,12 +162,9 @@ def test_transcribe_result_word_model_only() -> None:
         "chunks": [],
         "audio_quality": {"snr_db": 21.5, "speech_seconds": 2.0, "noisy": False},
         "duration_s": 2.5,
-        "word_service_s": 1.0,
-        "gpu_seconds": 1.2,
-        "processing_s": 1.1,
     }
     r = TranscribeResult.from_dict(body)
-    assert r.text == "Sam has a big dog" and r.gpu_seconds == 1.2
+    assert r.text == "Sam has a big dog" and r.duration_s == 2.5
 
 
 def test_g2p_result() -> None:
@@ -213,7 +206,7 @@ def test_explain_result() -> None:
     assert lc.index == 7 and lc.word == "five" and lc.confidence == 0.42 and lc.start == 3.1
     assert r.flags == ["confidence_unavailable"] and r.notes[0].startswith("Features, not scores")
     assert r.chunks[0].forced_cut is False and r.audio_quality.snr_db == 24.5
-    assert r.phonetic_on == "gpu" and r.gpu_seconds == 1.4 and r.processing_s == 1.7
+    assert r.phonetic_on == "gpu"
     assert r.prompt == "How did you solve 23 + 18?"
     assert r.usage is not None and r.usage.tier == "payg"
     assert r.raw["a_future_field"] == [1, 2]
@@ -231,13 +224,12 @@ def test_explain_result_nulls_and_absent_fields() -> None:
         "low_confidence_words": [],
         "flags": ["no_words_recognised"],
         "audio_quality": {"snr_db": None, "speech_seconds": 0.0, "noisy": False},
-        "gpu_seconds": None,
         "prompt": None,
     }
     del body["usage"]
     r = ExplainResult.from_dict(body)
     assert r.words == [] and r.timing.speech_s is None and r.timing.words_per_minute is None
-    assert r.prompt is None and r.gpu_seconds is None and r.usage is None
+    assert r.prompt is None and r.usage is None
     assert r.audio_quality.snr_db is None and r.flags == ["no_words_recognised"]
     # a minimal or empty body still parses
     empty = ExplainResult.from_dict({})
