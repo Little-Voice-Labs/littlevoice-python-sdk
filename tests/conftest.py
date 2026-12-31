@@ -56,7 +56,6 @@ SCORE_BODY: Dict[str, Any] = {
         {"type": "match", "expected": "ɪ", "heard": "ɪ", "word": 0, "position": 1, "start": None, "end": None},
     ],
     "duration_s": 0.8,
-    "inference_s": 0.1,
     "notes": ["Scores support a teacher's judgment; they are not a diagnosis or placement decision."],
     "usage": USAGE,
 }
@@ -105,8 +104,6 @@ EXPLAIN_BODY: Dict[str, Any] = {
     "chunks": [{"index": 0, "start": 0.0, "end": 5.0, "forced_cut": False, "text": "um I put the the tens together five no six tens and then"}],
     "audio_quality": {"snr_db": 24.5, "speech_seconds": 3.4, "noisy": False},
     "duration_s": 5.0,
-    "phonetic_s": 0.3,
-    "phonetic_on": "gpu",
     "prompt": "How did you solve 23 + 18?",
     "usage": USAGE,
     "a_future_field": [1, 2],

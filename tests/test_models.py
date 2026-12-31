@@ -96,7 +96,6 @@ def test_phonemes_result() -> None:
         "heard_ipa_raw": "ʃɪp",
         "symbols": [{"symbol": "ʃ", "start": 0.1, "end": 0.2}],
         "duration_s": 0.8,
-        "inference_s": 0.1,
     }
     r = PhonemesResult.from_dict(body)
     assert r.symbols[0].symbol == "ʃ" and r.symbols[0].end == 0.2
@@ -129,8 +128,6 @@ READ_BODY: Dict[str, Any] = {
     "audio_quality": {"snr_db": None, "speech_seconds": 2.5, "noisy": True},
     "misread_threshold": 35,
     "duration_s": 3.0,
-    "phonetic_s": 0.4,
-    "phonetic_on": "cpu",
 }
 
 
@@ -206,7 +203,6 @@ def test_explain_result() -> None:
     assert lc.index == 7 and lc.word == "five" and lc.confidence == 0.42 and lc.start == 3.1
     assert r.flags == ["confidence_unavailable"] and r.notes[0].startswith("Features, not scores")
     assert r.chunks[0].forced_cut is False and r.audio_quality.snr_db == 24.5
-    assert r.phonetic_on == "gpu"
     assert r.prompt == "How did you solve 23 + 18?"
     assert r.usage is not None and r.usage.tier == "payg"
     assert r.raw["a_future_field"] == [1, 2]

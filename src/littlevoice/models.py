@@ -264,7 +264,6 @@ class PhonemesResult:
     heard_ipa_raw: str
     symbols: List[Symbol]
     duration_s: float
-    inference_s: float
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
 
@@ -276,7 +275,6 @@ class PhonemesResult:
             heard_ipa_raw=_str(d, "heard_ipa_raw"),
             symbols=_list(d, "symbols", Symbol.from_dict),
             duration_s=_float(d, "duration_s"),
-            inference_s=_float(d, "inference_s"),
             usage=_usage(d),
             raw=dict(d),
         )
@@ -407,7 +405,6 @@ class ScoreResult:
     words: List[ScoredWord]
     alignment: List[AlignmentOp]
     duration_s: float
-    inference_s: float
     notes: List[str]
     gop_threshold: Optional[float] = None
     mean_score: Optional[int] = None
@@ -428,7 +425,6 @@ class ScoreResult:
             words=_list(d, "words", ScoredWord.from_dict),
             alignment=_list(d, "alignment", AlignmentOp.from_dict),
             duration_s=_float(d, "duration_s"),
-            inference_s=_float(d, "inference_s"),
             notes=_str_list(d, "notes"),
             gop_threshold=_opt_float(d, "gop_threshold"),
             mean_score=_opt_int(d, "mean_score"),
@@ -551,8 +547,6 @@ class ReadResult:
     audio_quality: AudioQuality
     misread_threshold: float
     duration_s: float
-    phonetic_s: float
-    phonetic_on: str
     accuracy: Optional[float] = None
     words_correct_per_minute: Optional[float] = None
     reading_seconds: Optional[float] = None
@@ -577,8 +571,6 @@ class ReadResult:
             audio_quality=AudioQuality.from_dict(_dict(d.get("audio_quality"))),
             misread_threshold=_float(d, "misread_threshold"),
             duration_s=_float(d, "duration_s"),
-            phonetic_s=_float(d, "phonetic_s"),
-            phonetic_on=_str(d, "phonetic_on"),
             accuracy=_opt_float(d, "accuracy"),
             words_correct_per_minute=_opt_float(d, "words_correct_per_minute"),
             reading_seconds=_opt_float(d, "reading_seconds"),
@@ -800,8 +792,6 @@ class ExplainResult:
     chunks: List[Chunk]
     audio_quality: AudioQuality
     duration_s: float
-    phonetic_s: float
-    phonetic_on: str
     prompt: Optional[str] = None
     usage: Optional[Usage] = None
     raw: Dict[str, Any] = _raw()
@@ -822,8 +812,6 @@ class ExplainResult:
             chunks=_list(d, "chunks", Chunk.from_dict),
             audio_quality=AudioQuality.from_dict(_dict(d.get("audio_quality"))),
             duration_s=_float(d, "duration_s"),
-            phonetic_s=_float(d, "phonetic_s"),
-            phonetic_on=_str(d, "phonetic_on"),
             prompt=_opt_str(d, "prompt"),
             usage=_usage(d),
             raw=dict(d),
