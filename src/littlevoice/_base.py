@@ -368,6 +368,17 @@ def g2p_spec(text: str) -> RequestSpec:
     return RequestSpec("GET", "/v1/g2p", params={"text": text})
 
 
+def usage_spec() -> RequestSpec:
+    return RequestSpec("GET", "/v1/usage")
+
+
+def usage_report(body: Mapping[str, Any]) -> Usage:
+    """The report ``GET /v1/usage`` answers with. Never defaulted: zeros would read as no minutes left."""
+    if not isinstance(body.get("usage"), dict):
+        raise LittleVoiceError("The response had no usage report.")
+    return Usage.from_dict(body["usage"])
+
+
 def health_spec() -> RequestSpec:
     return RequestSpec("GET", "/healthz")
 

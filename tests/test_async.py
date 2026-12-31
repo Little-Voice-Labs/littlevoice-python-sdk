@@ -5,7 +5,7 @@ import pytest
 
 from littlevoice import AsyncLittleVoice, InsufficientMinutesError, RateLimitError, WarmupStatuses
 
-from .conftest import EXPLAIN_BODY, META, SCORE_BODY, MakeAsyncClient, error_body, multipart, multipart_all, respond
+from .conftest import EXPLAIN_BODY, META, SCORE_BODY, USAGE, MakeAsyncClient, error_body, multipart, multipart_all, respond
 
 pytestmark = pytest.mark.anyio
 
@@ -24,13 +24,14 @@ async def test_async_score_headers_and_fields(make_async_client: MakeAsyncClient
 
 
 async def test_async_all_methods(make_async_client: MakeAsyncClient) -> None:
-    lv, rec, _ = make_async_client(*[respond(body={**META, "status": "ok"}) for _ in range(6)])
+    lv, rec, _ = make_async_client(*[respond(body={**META, "status": "ok", "usage": USAGE}) for _ in range(7)])
     await lv.health()
     await lv.phonemes(AUDIO)
     await lv.read(audio=AUDIO, passage="Sam")
     await lv.explain(audio=AUDIO)
     await lv.transcribe(AUDIO)
     await lv.g2p("ship")
+    assert (await lv.usage()).minutes_remaining == 87.5
     await lv.close()
     assert [r.url.path for r in rec.requests] == [
         "/healthz",
@@ -39,6 +40,7 @@ async def test_async_all_methods(make_async_client: MakeAsyncClient) -> None:
         "/v1/explain",
         "/v1/transcribe",
         "/v1/g2p",
+        "/v1/usage",
     ]
 
 

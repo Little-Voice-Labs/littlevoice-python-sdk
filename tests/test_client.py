@@ -341,6 +341,15 @@ def test_g2p_url_encodes_text(make_client: MakeClient) -> None:
     assert parse_qs(urlsplit(str(req.url)).query) == {"text": ["ship & red?"]}
 
 
+def test_usage_returns_the_report_itself(make_client: MakeClient) -> None:
+    lv, rec, _ = make_client(respond(body={**META, "usage": USAGE}), respond(body=META))
+    u = lv.usage()
+    assert (u.tier, u.minutes_used, u.minutes_remaining) == ("payg", 12.5, 87.5)
+    assert (rec.last.method, rec.last.url.path) == ("GET", "/v1/usage")
+    with pytest.raises(littlevoice.LittleVoiceError, match="no usage report"):
+        lv.usage()
+
+
 # --- argument validation ----------------------------------------------------------------------
 
 

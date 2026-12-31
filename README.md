@@ -54,6 +54,7 @@ lv.explain("answer.webm", key_terms=["tens"])   # .transcript, .key_terms[i].sai
 lv.phonemes("clip.wav")                         # .heard_ipa: "ʃɪpɹɛd"
 lv.transcribe("clip.wav")                       # .text: "the cat sat on the hat ..."
 lv.g2p("ship red")                              # .expected_ipa: "ʃɪp ɹɛd"
+lv.usage()                                      # .minutes_remaining, .minutes_used, .tier
 lv.pricing()                                    # .packs[i].code, .price_usd: "10.00", .free_minutes
 lv.checkout(pack="starter")                     # .checkout_url: open it in a browser to pay
 ```
@@ -136,6 +137,7 @@ with the word indexes they span), `key_terms` (whether, how often and when each 
 
 **`phonemes(audio)`**: heard IPA with per-symbol timings. **`transcribe(audio)`**: a word
 transcript. **`g2p(text)`**: the expected IPA for text (`.expected_ipa`, `.words[i].ipa`).
+**`usage()`**: your account's minutes and limits, using no minutes (see [Usage](#usage)).
 **`health()`**: `status` is `"ok"`, `"loading"` or `"error"` (also returned on 503).
 **`warmup()`**: `POST /v1/warmup?source=sdk`. Starts the word model (used by read, transcribe
 and explain) so the first of those calls doesn't wait for a cold start. Returns at once; needs no
@@ -241,6 +243,9 @@ if u is not None:
 `minutes_used_period` is `"lifetime"` on Free and `"calendar_month"` on Pay as you go and
 Custom. `rate_usd_per_minute` is the rate actually paid for the call and can be a blended value
 such as `0.04333`.
+
+To check without scoring anything, call `lv.usage()`: it returns this block on its own, uses no
+minutes and works with none left. It counts as one request toward your per-minute limit.
 
 ### Named values
 

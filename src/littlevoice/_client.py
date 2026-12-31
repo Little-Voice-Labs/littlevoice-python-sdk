@@ -24,6 +24,7 @@ from .models import (
     ReadResult,
     ScoreResult,
     TranscribeResult,
+    Usage,
     WarmupResult,
 )
 
@@ -259,6 +260,11 @@ class LittleVoice:
         """``GET /v1/g2p``: the expected IPA for some text, as the scorer compares it."""
         return G2PResult.from_dict(self._request(_base.g2p_spec(text)))
 
+    def usage(self) -> Usage:
+        """``GET /v1/usage``: your account's minutes used and remaining, tier and request limits.
+        Uses no minutes."""
+        return _base.usage_report(self._request(_base.usage_spec()))
+
     # --- billing
 
     def pricing(self) -> PricingResult:
@@ -461,6 +467,11 @@ class AsyncLittleVoice:
     async def g2p(self, text: str) -> G2PResult:
         """``GET /v1/g2p``."""
         return G2PResult.from_dict(await self._request(_base.g2p_spec(text)))
+
+    async def usage(self) -> Usage:
+        """``GET /v1/usage``: your account's minutes used and remaining, tier and request limits.
+        Uses no minutes."""
+        return _base.usage_report(await self._request(_base.usage_spec()))
 
     # --- billing
 
